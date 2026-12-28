@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Reading Tracker
 // @namespace    local.paper-reading-tracker
-// @version      0.1.1
+// @version      0.1.2
 // @description  Automatically record opened paper pages and deduplicate them by DOI.
 // @match        *://*/*
 // @run-at       document-idle
@@ -38,6 +38,7 @@
   let recordsLoaded = false;
   let navigationToken = 0;
   let trackedToken = -1;
+  let pendingAuthorKey = '';
   let trackTimer = null;
   let widget = null;
 
@@ -234,6 +235,10 @@
     return '';
   }
 
+  function isScienceDirectArticle() {
+    return /(^|\.)sciencedirect\.com$/i.test(location.hostname) && /^\/science\/article\//i.test(location.pathname);
+  }
+
   function extractAuthors(jsonLd) {
     const metaAuthors = [
       ...getMetaValues('citation_author'),
@@ -241,7 +246,17 @@
     ];
     const jsonAuthors = jsonLdAuthorNames(jsonLd?.author);
     const fallbackAuthor = getFirstMeta('author');
-    return unique([...metaAuthors, ...jsonAuthors, fallbackAuthor].map(cleanText));
+    const authors = unique([...metaAuthors, ...jsonAuthors, fallbackAuthor].map(cleanText));
+    if (authors.length || !isScienceDirectArticle()) return authors;
+
+    // ScienceDirect mixes profile links with author buttons and icon-only controls.
+    const group = document.querySelector('#author-group') || document.querySelector('.author-group');
+    if (!group) return [];
+    return unique(Array.from(group.querySelectorAll('a, button'), (node) => {
+      const given = node.querySelector('.given-name')?.textContent;
+      const family = node.querySelector('.surname')?.textContent;
+      return cleanText([given, family].join(' '));
+    }));
   }
 
   function extractTitle(jsonLd) {
@@ -579,6 +594,9 @@
     });
 
     widget = {
+      refreshIfOpen() {
+        if (!panel.classList.contains('hidden')) render();
+      },
       showToast(message) {
         toast.textContent = message;
         toast.classList.remove('hidden');
@@ -590,13 +608,29 @@
   }
 
   async function trackCurrentPage(token = navigationToken) {
-    if (token !== navigationToken || trackedToken === token) return;
+    if (token !== navigationToken || (trackedToken === token && !pendingAuthorKey)) return;
     const paper = extractPaper();
     if (!paper) return;
 
+    // A late byline is an update to this visit, not a second visit.
+    if (trackedToken === token) {
+      if (!paper.authors.length || makeKey(paper) !== pendingAuthorKey) return;
+      const record = records.find((item) => item.key === pendingAuthorKey);
+      pendingAuthorKey = '';
+      if (!record || record.authors.length) return;
+      record.authors = paper.authors;
+      record.evidence = unique([...(record.evidence || []), 'author']);
+      await saveRecords();
+      widget?.refreshIfOpen();
+      return;
+    }
+
     trackedToken = token;
     const record = await recordPaper(paper);
+    if (token !== navigationToken) return;
+    if (!record.authors.length && isScienceDirectArticle()) pendingAuthorKey = record.key;
     const ui = createWidget();
+    ui?.refreshIfOpen();
     ui?.showToast(`已记录：${record?.title || paper.title}`);
   }
 
@@ -611,6 +645,7 @@
   function navigationChanged() {
     navigationToken += 1;
     trackedToken = -1;
+    pendingAuthorKey = '';
     scheduleTrack(1000);
   }
 
