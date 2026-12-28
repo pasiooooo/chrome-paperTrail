@@ -1,28 +1,34 @@
 # Paper Trail
 
-[English](../README.md)
+<img align="right" src="../assets/icon.svg" width="76" alt="">
 
-用 Chrome 浏览论文时，Paper Trail 会自动在本地记录你打开过的论文。它是一个 Tampermonkey 用户脚本，在不同网站打开同一 DOI 的论文，列表里仍然只有一条。
+[English](../README.md) · **简体中文**
 
-**开发版：0.1.5** · [从 main 安装](https://raw.githubusercontent.com/pasiooooo/chrome-paperTrail/main/paperTrail.user.js) · [查看源码](../paperTrail.user.js) · [使用指南](usage.zh-CN.md) · [更新记录](../CHANGELOG.md)
+**把你在不同网站打开过的论文记在本地，按 DOI 去重，方便随时找回。**
+
+`Tampermonkey 5.0+` · `Google Chrome` · [最新发布](https://github.com/pasiooooo/chrome-paperTrail/releases/latest)
+
+**[安装 Paper Trail](https://github.com/pasiooooo/chrome-paperTrail/releases/latest/download/paperTrail.user.js)** · [快速上手](#快速上手) · [使用指南](usage.zh-CN.md) · [更新日志](../CHANGELOG.md)
+
+![中文记录面板，展示两篇论文的作者、日期、DOI 链接和打开次数](demo/panel-zh.png)
+
+*面板中的两篇论文均为虚构示例。切换语言无需刷新网页。*
+
+## 安装
+
+1. 在 Chrome 中安装 [Tampermonkey](https://www.tampermonkey.net/)，并允许它运行用户脚本。
+2. 点击上方“安装 Paper Trail”，在 Tampermonkey 中确认 **Paper Reading Tracker**。保留这个原始脚本名，是为了让老用户能直接覆盖更新。
+3. 如果 Chrome 直接下载了文件，请用文本编辑器打开 `paperTrail.user.js`，将完整内容粘贴到原脚本或新建的 Tampermonkey 脚本中，保存后刷新论文标签页。不要同时安装两份。
 
 ## 快速上手
 
-1. 安装 [Tampermonkey](https://www.tampermonkey.net/)，在 Chrome 中允许它运行用户脚本。
-2. 点击上面的安装链接，确认安装 **Paper Reading Tracker**。如果浏览器只显示源码，在 Tampermonkey 中新建脚本，粘贴完整源码并保存。无需构建，也没有单独的正式发布包。
-3. 重新加载论文页面。如果网站要求人机验证，请先完成验证。看到“已记录”提示后，点击右下角 **📚**，查看标题、作者、日期、DOI 或网页链接和打开次数。面板界面为简体中文。
-4. 当天在同一标签页刷新，打开次数应保持不变。点击“导出 CSV”可用表格查看，点击“导出 JSON”可保存完整记录。
+1. 打开出版社的论文网页。如果出现人机验证，请先完成验证，再查看“已记录”提示。
+2. 点击右下角蓝色的文稿时钟图标，按标题找到论文，点击 DOI 或已保存的网址即可重新打开。
+3. 在面板顶部选择 **语言 → 跟随浏览器**、**简体中文** 或 **English**。默认情况下，浏览器首选语言是中文时显示简体中文，其他语言显示英文。
+4. 点击“导出 CSV”可用表格查看；点击“导出 JSON”可保存完整记录。
 
-![Paper Trail 记录面板，展示两篇虚构论文的三类日期、DOI 链接和导出按钮](demo/panel.png)
+同一标签页当天刷新不会增加打开次数。新标签页打开或本地跨日后首次刷新会增加一次访问，不会新增一篇论文。没有 DOI 时按规范化网址匹配。Chrome 内置 PDF 阅读器可能无法提供论文信息。
 
-## 记录范围
+Paper Trail 在顶层 HTTP(S) 网页中运行，最多在本地保存 5,000 条记录，不上传阅读清单。网页脚本可能读取面板中显示的记录，请只在可信网站打开面板。
 
-- **统计打开次数，不判断是否读完。** 在新标签页打开相同 DOI，次数增加，论文不重复。没有 DOI 时按规范化网页链接去重。
-- **只记录能提取的信息。** 缺失日期留空。脚本不解析 Chrome 内置 PDF 阅读器中的文件，也不会绕过人机验证。
-- **本地保存。** 脚本在顶层 HTTP(S) 页面运行，最多保留 5,000 条记录，不上传阅读清单。面板中的记录会出现在网页 DOM 中，请只在可信网站打开面板。[权限和限制](usage.zh-CN.md#隐私与存储)
-
-## 参与开发
-
-脚本源码即安装文件。在干净的仓库副本中，用 Node.js 24 或更高版本运行 `node --check paperTrail.user.js`、`node --test` 和 `node scripts/check-public.mjs`。无需安装 npm 依赖。测试使用合成页面，不能替代 Tampermonkey 实机验证。
-
-[脚本提交历史](https://github.com/pasiooooo/chrome-paperTrail/commits/main/paperTrail.user.js)按开发顺序还原了使用 Git 之前的各次修改。这些开发快照不是 GitHub 正式发布版。
+[权限与存储](usage.zh-CN.md#隐私与存储) · [脚本源码](../paperTrail.user.js) · [开发与发布](release-notes.md#开发与发布) · [反馈问题](https://github.com/pasiooooo/chrome-paperTrail/issues)

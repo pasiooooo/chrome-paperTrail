@@ -1,37 +1,109 @@
 # Changelog
 
+[0.2.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.2.0
+[0.1.5]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.5
+[0.1.4]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.4
+[0.1.3]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.3
+[0.1.2]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.2
+[0.1.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.1
+[0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
+
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-28
 
 ### English
 
-These are development snapshots, not releases. The first six commits preserve the original 0.1.0 and 0.1.5 files and reconstruct the intervening versions from recorded edits. Commit dates reflect the import.
+Paper Trail now follows your browser language. Chinese locales use Simplified Chinese, and other locales use English. Pick a different language in the panel without reloading.
 
 #### Upgrade Notes
 
-Export your history before updating **Paper Reading Tracker** in place. Reload open tabs. Existing counts are kept; inflated counts from older versions are not recalculated.
+- Download `paperTrail.user.js` below. Update the existing **Paper Reading Tracker** entry in Tampermonkey and reload your tabs. The script identity and history keys are unchanged.
+- The target is Chrome with Tampermonkey 5.0 or later. Tampermonkey can check the latest GitHub release for updates without sending your reading history.
 
-#### Development history
+#### Added
 
-- **0.1.5** — Complete partial author lists and dates as article metadata arrives, without counting another visit.
-- **0.1.4** — Skip verification screens and URL-only DOI matches. Replace saved hostname placeholders when the real title is available.
-- **0.1.3** — Use tab state to distinguish a same-day refresh from a new visit. Count the first reload on a new local day.
-- **0.1.2** — Read ScienceDirect bylines from the article header when author metadata is missing, including late arrivals.
-- **0.1.1** — Exclude social profiles and stop treating arbitrary outgoing DOI links as the current article.
-- **0.1.0** — Record article metadata locally, deduplicate by DOI or normalized URL, and export CSV or JSON from the history panel.
+- The blue document-and-clock icon opens the history panel. The Tampermonkey menu also opens it directly.
+- Choose **Follow browser**, **English** or **简体中文**. The selection persists and applies to the panel, prompts, menu and CSV headers. JSON keys and paper metadata are unchanged.
 
 ### 简体中文
 
-以下是开发快照，不是正式发布版。最初六次提交保留了 0.1.0 和 0.1.5 的原文件，中间版本按已有修改记录还原。提交日期为导入日期。
+Paper Trail 默认跟随浏览器语言。中文环境显示简体中文，其他环境显示英文。也可以在面板中切换语言，无需刷新。
 
 #### 升级说明
 
-先导出历史记录，再在 **Paper Reading Tracker** 原条目中更新并刷新已打开的页面。原有次数会保留，旧版因刷新多计的次数不会倒推重算。
+- 下载下方的 `paperTrail.user.js`，在 Tampermonkey 中覆盖更新 **Paper Reading Tracker** 原条目并刷新标签页。脚本身份和历史记录存储键不变。
+- 面向 Chrome 和 Tampermonkey 5.0 及以上版本。Tampermonkey 可从 GitHub 最新发布检查更新，不发送阅读历史。
 
-#### 开发历程
+#### 新增
 
-- **0.1.5** — 论文元数据分批加载时，补齐作者名单和日期，不重复计数。
-- **0.1.4** — 跳过人机验证页及仅在网址中出现 DOI 的页面；拿到真实标题后，替换历史记录中的域名占位标题。
-- **0.1.3** — 按标签页区分同日刷新和新访问，本地跨日后首次刷新计数一次。
-- **0.1.2** — ScienceDirect 作者元数据缺失时，从文章署名区提取，支持延迟加载。
-- **0.1.1** — 排除社交平台个人主页，不再把任意外链中的 DOI 当作当前论文的 DOI。
-- **0.1.0** — 本地记录论文信息，按 DOI 或规范化网址去重，可从面板导出 CSV 和 JSON。
+- 点击蓝色文稿时钟图标可打开历史面板，也可直接从 Tampermonkey 菜单打开。
+- 可选择“跟随浏览器”“English”或“简体中文”。偏好会保存，面板、提示、菜单和 CSV 表头同步切换。JSON 字段名和论文元数据不变。
+
+## [0.1.5] - 2026-12-28
+
+### English
+
+When a publisher loads authors and dates in stages, Paper Trail adds the missing information to the same paper without counting a second visit.
+
+### 简体中文
+
+出版社分批加载作者或日期时，Paper Trail 会将缺失信息补到同一篇论文，不会重复计数。
+
+## [0.1.4] - 2026-12-28
+
+### English
+
+Verification screens no longer create papers just because a DOI appears in the URL. Revisit an affected article after verification to replace a saved hostname with its title.
+
+### 简体中文
+
+网址含 DOI 的人机验证页不会再被提前记录。完成验证后重新访问受影响的文章，可将旧记录中的域名替换为真实题名。
+
+## [0.1.3] - 2026-12-28
+
+### English
+
+Reloading or restoring a discarded tab on the same local day no longer increases the count. Opening a new tab or reloading after midnight counts another visit.
+
+#### Upgrade Notes
+
+- Allow `GM_getTab` and `GM_saveTab` for per-tab visit dates. Existing counts are preserved, not recalculated.
+
+### 简体中文
+
+同一标签页当天刷新或从内存回收中恢复，不再增加打开次数。新标签页打开或跨日后首次刷新计数一次。
+
+#### 升级说明
+
+- 允许 `GM_getTab` 和 `GM_saveTab` 保存各标签页的访问日期。沿用历史次数，不重新计算。
+
+## [0.1.2] - 2026-12-28
+
+### English
+
+ScienceDirect articles without author metadata now use the visible byline. Reopen a paper to fill in missing names. Late bylines do not add another visit.
+
+### 简体中文
+
+ScienceDirect 缺少作者元数据时，改从页面署名区提取。重新打开论文可补全缺失的姓名，延迟加载署名不会额外增加访问次数。
+
+## [0.1.1] - 2026-12-28
+
+### English
+
+Paper Trail skips common social profiles and no longer treats a DOI linked from an unrelated page as that page's identifier. Existing entries are not removed.
+
+### 简体中文
+
+跳过常见社交平台的个人主页，不再把普通网页引用的 DOI 当作该页的标识符。已有记录不会被删除。
+
+## [0.1.0] - 2026-12-28
+
+### English
+
+Install `paperTrail.user.js` in Tampermonkey to keep a local list of papers you open. Entries include available author and publication information, grouped by DOI or normalized URL. Use the lower-right panel to export CSV or JSON.
+
+### 简体中文
+
+在 Tampermonkey 中安装 `paperTrail.user.js`，自动在本地记录打开的论文。按 DOI 或规范化网址去重，保存能提取到的作者和发表信息。可在右下角面板导出 CSV 或 JSON。

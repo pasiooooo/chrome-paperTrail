@@ -1,8 +1,14 @@
 // ==UserScript==
 // @name         Paper Reading Tracker
 // @namespace    local.paper-reading-tracker
-// @version      0.1.5
-// @description  Automatically record opened paper pages and deduplicate them by DOI.
+// @version      0.2.0
+// @description  Paper Trail records papers you open and groups visits by DOI.
+// @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
+// @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSI1LjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8cGF0aCBkPSJNMzkgNzdIMjlhNyA3IDAgMCAxLTctN1YyNGE3IDcgMCAwIDEgNy03aDIzbDE3IDE3djZNNTIgMTd2MTJhNSA1IDAgMCAwIDUgNWgxMk0zNCAzNmg5bS05IDEzaDYiLz4KICAgIDxjaXJjbGUgY3g9IjYzIiBjeT0iNjQiIHI9IjE1LjUiLz4KICAgIDxwYXRoIGQ9Ik02MyA1NnY4bDYgNCIgc3Ryb2tlLXdpZHRoPSI0LjYiLz4KICA8L2c+Cjwvc3ZnPgo=
+// @homepageURL  https://github.com/pasiooooo/chrome-paperTrail
+// @supportURL   https://github.com/pasiooooo/chrome-paperTrail/issues
+// @updateURL    https://github.com/pasiooooo/chrome-paperTrail/releases/latest/download/paperTrail.user.js
+// @downloadURL  https://github.com/pasiooooo/chrome-paperTrail/releases/latest/download/paperTrail.user.js
 // @match        *://*/*
 // @run-at       document-idle
 // @noframes
@@ -546,6 +552,54 @@
     return { record, counted };
   }
 
+  const LANGUAGE_KEY = 'paperTrail.language';
+  const messages = {
+    en: {
+      open: 'View saved papers', heading: 'Saved papers', close: 'Close', language: 'Language', auto: 'Follow browser',
+      csv: 'Export CSV', json: 'Export JSON', clear: 'Clear history',
+      confirmClear: 'Delete all saved papers? This cannot be undone.',
+      empty: 'No papers yet. Open an article page to save it here.',
+      untitled: 'Untitled paper', noAuthors: 'Authors unavailable',
+      received: 'Received: ', accepted: 'Accepted: ', published: 'Published: ',
+      visits: (n) => n === 1 ? 'Opened once' : `Opened ${n} times`,
+      saved: 'Saved: ', languageError: 'Could not save your language preference.',
+      columns: ['Title', 'Authors', 'Received', 'Accepted', 'Published', 'DOI or URL', 'First opened', 'Last opened', 'Opens'],
+    },
+    zh: {
+      open: '查看已记录论文', heading: '已记录论文', close: '关闭', language: '语言', auto: '跟随浏览器',
+      csv: '导出 CSV', json: '导出 JSON', clear: '清空记录',
+      confirmClear: '确定清空全部论文记录吗？此操作无法撤销。',
+      empty: '还没有记录。打开论文页面后，论文会自动出现在这里。',
+      untitled: '无标题论文', noAuthors: '作者未识别',
+      received: '收稿：', accepted: '接受：', published: '发布：',
+      visits: (n) => `打开 ${n} 次`,
+      saved: '已记录：', languageError: '无法保存语言偏好。',
+      columns: ['标题', '作者', '收到稿件日期', '接受日期', '发布日期', 'DOI或网页链接', '首次打开', '最近打开', '打开次数'],
+    },
+  };
+
+  function resolveLanguage(choice, locale = globalThis.navigator?.language || globalThis.navigator?.languages?.[0]) {
+    if (choice === 'en' || choice === 'zh') return choice;
+    return /^zh(?:[-_]|$)/i.test(locale || '') ? 'zh' : 'en';
+  }
+
+  function readLanguage() {
+    try {
+      const value = typeof GM_getValue === 'function'
+        ? GM_getValue(LANGUAGE_KEY, 'auto') : localStorage.getItem(LANGUAGE_KEY);
+      return value === 'zh' || value === 'en' ? value : 'auto';
+    } catch {
+      return 'auto';
+    }
+  }
+
+  function saveLanguage(choice) {
+    if (typeof GM_setValue === 'function') GM_setValue(LANGUAGE_KEY, choice);
+    else localStorage.setItem(LANGUAGE_KEY, choice);
+  }
+
+  let text = messages[resolveLanguage('auto')];
+
   function csvEscape(value) {
     return `"${String(value ?? '').replace(/"/g, '""')}"`;
   }
@@ -563,7 +617,7 @@
   }
 
   function exportCsv() {
-    const header = ['标题', '作者', '收到稿件日期', '接受日期', '发布日期', 'DOI或网页链接', '首次打开', '最近打开', '打开次数'];
+    const header = text.columns;
     const rows = records.map((record) => [
       record.title,
       (record.authors || []).join('; '),
@@ -591,33 +645,76 @@
     const shadow = host.attachShadow({ mode: 'open' });
     shadow.innerHTML = `
       <style>
-        :host { all: initial; }
-        * { box-sizing: border-box; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-        .button { position: fixed; z-index: 2147483647; right: 18px; bottom: 18px; width: 40px; height: 40px; border: 0; border-radius: 50%; background: #1f2937; color: white; cursor: pointer; box-shadow: 0 4px 16px #0004; font-size: 19px; }
-        .button:hover { background: #111827; }
-        .panel { position: fixed; z-index: 2147483647; right: 18px; bottom: 68px; width: min(620px, calc(100vw - 36px)); max-height: min(76vh, 680px); overflow: hidden; display: flex; flex-direction: column; border: 1px solid #d1d5db; border-radius: 12px; background: #fff; color: #111827; box-shadow: 0 12px 40px #0003; font-size: 13px; }
+        :host { all: initial; color-scheme: light; direction: ltr; }
+        * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+        button, select { cursor: pointer; color: #273954; background: white; border: 1px solid #d5dfe9; border-radius: 7px; font-size: 13px; min-height: 32px; padding: 5px 10px; }
+        button:hover, select:hover { background: #edf5ff; border-color: #abc6e8; }
+        button:active { background: #dcecff; }
+        :focus-visible { outline: 2px solid #0865cc; outline-offset: 2px; }
+        .button, .panel, .toast { position: fixed; z-index: 2147483647; right: 18px; bottom: 18px; }
+        .button { width: 42px; height: 42px; padding: 0; border: 0; border-radius: 30%; background: transparent; box-shadow: 0 3px 12px #0b44833d; }
+        .button svg { display: block; width: 100%; height: 100%; }
+        .button:hover { filter: brightness(1.06); }
+        .button:active { filter: brightness(.93); }
+        .panel { bottom: 72px; width: min(600px, calc(100vw - 36px)); max-height: min(100vh - 92px, 680px); overflow: auto; display: flex; flex-direction: column; border: 1px solid #d5dfe9; border-radius: 16px; background: #fff; color: #14233b; box-shadow: 0 12px 40px #112c5130; font-size: 14px; line-height: 1.5; }
         .hidden { display: none; }
-        .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid #e5e7eb; }
-        .header strong { font-size: 15px; }
-        .actions { display: flex; gap: 6px; flex-wrap: wrap; padding: 9px 14px; border-bottom: 1px solid #e5e7eb; }
-        .actions button, .close { border: 1px solid #d1d5db; border-radius: 6px; background: #f9fafb; color: #374151; cursor: pointer; padding: 5px 8px; font-size: 12px; }
-        .actions button:hover, .close:hover { background: #f3f4f6; }
-        .list { overflow: auto; padding: 8px; }
-        .record { padding: 10px; border-bottom: 1px solid #e5e7eb; }
+        .header, .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; padding: 12px 18px; }
+        .header strong { margin-right: auto; font-size: 17px; }
+        label { font-size: 13px; color: #44546a; display: flex; align-items: center; gap: 7px; }
+        select { padding: 4px 7px; }
+        .close { display: grid; place-items: center; width: 32px; border-color: transparent; padding: 0; }
+        .actions { padding-top: 0; border-bottom: 1px solid #e2e9f1; }
+        [data-action="clear"] { margin-left: auto; border-color: transparent; color: #ab2938; }
+        [data-action="clear"]:hover { background: #fff1f2; }
+        .list { overflow: auto; padding: 0 18px; scrollbar-color: #bcccdc transparent; }
+        .record { padding: 15px 0; border-bottom: 1px solid #e2e9f1; overflow-wrap: anywhere; }
         .record:last-child { border-bottom: 0; }
-        .title { color: #111827; font-weight: 650; line-height: 1.35; }
-        .meta { margin-top: 4px; color: #4b5563; line-height: 1.45; word-break: break-word; }
-        .meta a { color: #2563eb; text-decoration: none; }
-        .empty { padding: 24px 12px; color: #6b7280; text-align: center; }
-        .toast { position: fixed; z-index: 2147483647; right: 68px; bottom: 18px; max-width: min(420px, calc(100vw - 88px)); padding: 9px 12px; border-radius: 8px; background: #111827; color: #fff; box-shadow: 0 4px 16px #0004; line-height: 1.35; }
+        .title { font-weight: 650; line-height: 1.4; }
+        .meta { margin-top: 4px; color: #46576f; font-size: 13px; line-height: 1.65; font-variant-numeric: tabular-nums; white-space: pre-line; }
+        .meta a { color: #095ebb; text-decoration: none; text-underline-offset: 3px; }
+        .meta a:hover { text-decoration: underline; }
+        .empty { padding: 30px 8px; color: #53667f; text-align: center; }
+        .toast { right: 72px; max-width: min(420px, 100vw - 90px); padding: 10px 14px; border-radius: 10px; background: #14233b; color: #fff; box-shadow: 0 4px 16px #10264230; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+        @media (max-width: 460px) {
+          .header, .actions { padding-inline: 12px; gap: 5px; }
+          label { order: 1; flex-basis: 100%; justify-content: space-between; }
+          .actions button { padding-inline: 6px; }
+          .list { padding-inline: 12px; min-height: 90px; }
+        }
       </style>
-      <button class="button" title="查看已记录论文" aria-label="查看已记录论文">📚</button>
-      <section class="panel hidden" role="dialog" aria-label="已记录论文">
-        <div class="header"><strong>已记录论文</strong><button class="close">关闭</button></div>
-        <div class="actions"><button data-action="csv">导出 CSV</button><button data-action="json">导出 JSON</button><button data-action="clear">清空记录</button></div>
+      <button type="button" class="button" aria-expanded="false" aria-controls="history">
+        <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+          <title>Paper Trail</title>
+          <defs>
+            <linearGradient id="blue" x2="0" y2="1">
+              <stop stop-color="#53acff"/>
+              <stop offset="1" stop-color="#0767df"/>
+            </linearGradient>
+          </defs>
+          <rect width="96" height="96" rx="28.8" fill="url(#blue)"/>
+          <g fill="none" stroke="#fff" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M39 77H29a7 7 0 0 1-7-7V24a7 7 0 0 1 7-7h23l17 17v6M52 17v12a5 5 0 0 0 5 5h12M34 36h9m-9 13h6"/>
+            <circle cx="63" cy="64" r="15.5"/>
+            <path d="M63 56v8l6 4" stroke-width="4.6"/>
+          </g>
+        </svg>
+      </button>
+      <section class="panel hidden" id="history" role="dialog" aria-labelledby="heading">
+        <div class="header">
+          <strong id="heading" data-label="heading"></strong>
+          <label><span data-label="language"></span>
+            <select><option value="auto" data-label="auto"></option><option value="zh" lang="zh-CN">简体中文</option><option value="en" lang="en">English</option></select>
+          </label>
+          <button type="button" class="close"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M4 4l10 10M14 4 4 14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+        </div>
+        <div class="actions">
+          <button data-action="csv" data-label="csv"></button>
+          <button data-action="json" data-label="json"></button>
+          <button data-action="clear" data-label="clear"></button>
+        </div>
         <div class="list"></div>
       </section>
-      <div class="toast hidden"></div>
+      <div class="toast hidden" role="status"></div>
     `;
     document.body.appendChild(host);
 
@@ -626,13 +723,16 @@
     const list = shadow.querySelector('.list');
     const toast = shadow.querySelector('.toast');
     let toastTimer = null;
+    const language = shadow.querySelector('select');
+    const close = shadow.querySelector('.close');
+    let menuId;
 
     const render = () => {
       list.textContent = '';
       if (!records.length) {
         const empty = document.createElement('div');
         empty.className = 'empty';
-        empty.textContent = '还没有记录。打开一篇论文页面后会自动出现在这里。';
+        empty.textContent = text.empty;
         list.appendChild(empty);
         return;
       }
@@ -642,17 +742,16 @@
         item.className = 'record';
         const title = document.createElement('div');
         title.className = 'title';
-        title.textContent = record.title || '(无标题)';
+        title.textContent = record.title || text.untitled;
         const meta = document.createElement('div');
         meta.className = 'meta';
-        const authorText = (record.authors || []).join(', ') || '作者未识别';
+        const authorText = (record.authors || []).join(', ') || text.noAuthors;
         const dateText = [
-          record.receivedDate && `收到：${record.receivedDate}`,
-          record.acceptedDate && `接受：${record.acceptedDate}`,
-          record.publishedDate && `发布：${record.publishedDate}`,
+          record.receivedDate && text.received + record.receivedDate,
+          record.acceptedDate && text.accepted + record.acceptedDate,
+          record.publishedDate && text.published + record.publishedDate,
         ].filter(Boolean).join(' · ');
-        meta.textContent = `${authorText}${dateText ? `\n${dateText}` : ''}\n打开 ${record.visitCount || 1} 次`;
-        meta.style.whiteSpace = 'pre-line';
+        meta.textContent = [authorText, dateText, text.visits(record.visitCount || 1)].filter(Boolean).join('\n');
         if (record.doi || record.link) {
           const link = document.createElement('a');
           link.href = record.doi ? `https://doi.org/${record.doi}` : record.link;
@@ -667,17 +766,58 @@
       }
     };
 
-    const showPanel = () => {
-      panel.classList.toggle('hidden');
-      if (!panel.classList.contains('hidden')) render();
+    const showPanel = (open) => {
+      panel.classList.toggle('hidden', !open);
+      button.setAttribute('aria-expanded', String(open));
+      if (open) {
+        render();
+        close.focus({ preventScroll: true });
+      } else {
+        list.replaceChildren();
+        button.focus({ preventScroll: true });
+      }
     };
 
-    button.addEventListener('click', showPanel);
-    shadow.querySelector('.close').addEventListener('click', showPanel);
+    const syncLanguage = () => {
+      const choice = readLanguage();
+      const locale = resolveLanguage(choice);
+      language.value = choice;
+      const lang = locale === 'zh' ? 'zh-CN' : 'en';
+      if (host.lang === lang) return;
+      host.lang = lang;
+      text = messages[locale];
+      for (const node of shadow.querySelectorAll('[data-label]')) node.textContent = text[node.dataset.label];
+      button.title = text.open;
+      button.setAttribute('aria-label', text.open);
+      close.title = text.close;
+      close.setAttribute('aria-label', text.close);
+      toast.classList.add('hidden');
+      if (!panel.classList.contains('hidden')) render();
+      if (typeof GM_registerMenuCommand === 'function') {
+        menuId = GM_registerMenuCommand(text.open, () => showPanel(true), { id: menuId });
+      }
+    };
+
+    language.addEventListener('change', () => {
+      try {
+        saveLanguage(language.value);
+        syncLanguage();
+      } catch {
+        language.value = readLanguage();
+        widget.showToast(text.languageError);
+      }
+    });
+    window.addEventListener('languagechange', syncLanguage);
+    window.addEventListener('focus', syncLanguage);
+    button.addEventListener('click', () => showPanel(panel.classList.contains('hidden')));
+    close.addEventListener('click', () => showPanel(false));
+    panel.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') showPanel(false);
+    });
     shadow.querySelector('[data-action="csv"]').addEventListener('click', exportCsv);
     shadow.querySelector('[data-action="json"]').addEventListener('click', exportJson);
     shadow.querySelector('[data-action="clear"]').addEventListener('click', async () => {
-      if (!confirm('确定清空全部论文记录吗？')) return;
+      if (!confirm(text.confirmClear)) return;
       records = [];
       await saveRecords();
       render();
@@ -694,6 +834,7 @@
         toastTimer = setTimeout(() => toast.classList.add('hidden'), 4200);
       },
     };
+    syncLanguage();
     return widget;
   }
 
@@ -729,7 +870,7 @@
     trackedRecord = record;
     const ui = createWidget();
     ui?.refreshIfOpen();
-    if (counted) ui?.showToast(`已记录：${record.title || paper.title}`);
+    if (counted) ui?.showToast(text.saved + (record.title || paper.title));
   }
 
   function scheduleTrack(delay = 900) {
@@ -791,11 +932,6 @@
   async function init() {
     await loadRecords();
     createWidget();
-    if (typeof GM_registerMenuCommand === 'function') {
-      GM_registerMenuCommand('查看已记录论文', () => {
-        createWidget()?.showToast('点击右下角 📚 打开记录列表');
-      });
-    }
     installNavigationHooks();
     installMutationObserver();
     await wait(700);
