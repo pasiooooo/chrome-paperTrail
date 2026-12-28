@@ -10,9 +10,9 @@
 
 **[Install Paper Trail](https://github.com/pasiooooo/chrome-paperTrail/releases/latest/download/paperTrail.user.js)** · [Quick start](#quick-start) · [Guide](docs/usage.md) · [Changelog](CHANGELOG.md)
 
-![English history panel showing two papers with authors, dates, DOI links and open counts](docs/demo/panel-en.png)
+![English history panel with sorting, grouping, linked paper titles, journals and open times](docs/demo/panel-en.png)
 
-*The history panel with two fictional papers. Switch languages without reloading the page.*
+*Fictional papers in the default view: most recently opened first, with no grouping.*
 
 ## Installation
 
@@ -23,12 +23,13 @@
 ## Quick start
 
 1. Open a paper on a publisher's website. After any verification screen clears, look for **Saved**.
-2. Click the blue document and clock in the lower right. Find the paper by title and follow its DOI or saved URL.
-3. Choose **Language → Follow browser**, **English** or **简体中文**. By default a Chinese browser locale selects Simplified Chinese; other locales select English.
-4. Use **Export CSV** for a spreadsheet or **Export JSON** for the full records.
+2. Click the blue river icon in the lower right. Select a title to open its DOI or, if none was found, its webpage. Expand a repeated visit to see the known open times.
+3. Sort by last open, open count or journal. Group by publication year, journal, publisher or author. Use the trash button to remove one paper after confirmation.
+4. Select an author to see their details and matching papers in **your history**. Visiting a matching academic profile can fill in more details. [How identities are matched](docs/usage.md#author-profiles)
+5. **Language** follows the browser by default. Choose **English** or **简体中文** to override it. Export a CSV table or save the full records as JSON.
 
 Refreshing the same tab on the same day does not count as another open. A new tab or the first reload on a new local day adds a visit, not another paper. Without a DOI, the script matches normalized URLs. Chrome's built-in PDF viewer may not expose article metadata.
 
-Paper Trail runs on top-level HTTP(S) pages, keeps up to 5,000 entries locally and does not upload your reading history. Open the panel only on trusted sites: page scripts may read displayed entries.
+Paper Trail runs on top-level HTTP(S) pages and keeps up to 5,000 papers locally. It does not upload your list or crawl profiles in the background. JSON exports may contain author contact information, visit times and source URLs. Keep them private.
 
 [Permissions and storage](docs/usage.md#privacy-and-storage) · [Source](paperTrail.user.js) · [Development and releases](docs/release-notes.md) · [Report an issue](https://github.com/pasiooooo/chrome-paperTrail/issues)

@@ -1,5 +1,6 @@
 # Changelog
 
+[0.3.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.3.0
 [0.2.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.2.0
 [0.1.5]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.5
 [0.1.4]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.4
@@ -9,6 +10,42 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-28
+
+### English
+
+Find papers by when you opened them, where they appeared or who wrote them. Click a title to follow its DOI or saved URL, and an author to see their details and matching papers in your history.
+
+#### Upgrade Notes
+
+- Update **Paper Reading Tracker** in place and reload your tabs. Existing records and counts remain. Revisit articles to fill missing fields; past visits beyond the first and last cannot be reconstructed.
+
+#### Added
+
+- Open the blue river icon to sort by last open, count or journal and group by publication year, journal, publisher or author. The default is newest first, without grouping.
+- Expand repeated visits for known timestamps. Delete a single paper from every group after confirming the title. CSV adds journal, publisher and open times.
+
+#### Privacy
+
+- When you visit supported academic profiles, the script uses identifiers, not names alone, to enrich a unique author match. No background profile requests. JSON may include email addresses, affiliations, ORCIDs and profile links. Keep it private.
+
+### 简体中文
+
+现在可以按打开时间、发表来源和作者查找论文。点击题名打开 DOI 或原网页，点击署名查看作者资料和历史中匹配到的论文。
+
+#### 升级说明
+
+- 原位更新 **Paper Reading Tracker** 并刷新标签页。保留已有记录和次数。重访论文可补齐缺失信息；旧版未保存的中间访问时间无法还原。
+
+#### 新增
+
+- 点击蓝色河流图标，按打开时间、次数或期刊排序，按发布年份、期刊、出版社或作者分组。默认最近打开在前，不分组。
+- 展开多次访问查看已知时间。核对题名后，可从所有分组删除单条论文。CSV 增加期刊、出版社和打开时间记录。
+
+#### 隐私
+
+- 仅在你访问受支持的学术主页时，根据标识唯一匹配后补充作者资料，不凭姓名合并，不在后台请求主页。JSON 可能含邮箱、单位、ORCID 和主页链接，请妥善保管。
 
 ## [0.2.0] - 2026-12-28
 
