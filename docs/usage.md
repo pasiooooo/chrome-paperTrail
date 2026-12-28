@@ -11,6 +11,7 @@ When Paper Trail detects an article, it opens the panel without moving keyboard 
 - **Open automatically** (on by default): show the panel once per detected paper page. If you close it, switching tabs or a metadata update will not reopen it. Turn this off for manual opening. Tracking and Zotero lookup are independent of this option.
 - **Online school icons**: turn off new icon and registry lookups. Cached results remain available offline.
 - **[Zotero lookup](#zotero-lookup)**: My Library (default), My Library and groups, or Off.
+- **[WebDAV sync](#webdav-sync)**: off by default. Select **Manage in Library** to configure this device or check sync status.
 
 Preferences are saved separately from your history. Article titles, author names and JSON keys stay unchanged. The menu uses [Tampermonkey 5.0+ command IDs](https://www.tampermonkey.net/documentation.php?q=GM_registerMenuCommand).
 
@@ -34,6 +35,21 @@ Some sites hide dates or insert them only after an interaction. Paper Trail firs
 | Open a new tab, including after closing the old one | +1 |
 
 A DOI is normalized before matching. Two sites without a shared DOI or canonical URL may produce separate entries. A PDF link alone is not a recorded visit. Open the publisher's article page if a PDF viewer does not expose metadata.
+
+## WebDAV sync
+
+Tampermonkey’s [Script Sync](https://www.tampermonkey.net/faq.php?locale=en&q=Q105) does not automatically sync [script storage](https://github.com/Tampermonkey/tampermonkey/issues/825). Paper Trail connects separately and cannot reuse Tampermonkey’s cloud login. You can use the same server, but create a separate private folder.
+
+1. **Back up each device first.** Export JSON for reference. For a restorable backup, use Tampermonkey’s **Utilities** export with **Include script storage** checked. Set device clocks to update automatically. Sync is not a backup.
+2. Open **Gear → WebDAV sync → Manage in Library** from a paper, or go to **Settings** in the [library tab](#library-tab). Only the library page accepts credentials. Enter an existing HTTPS folder URL (not a filename, share link or URL with query parameters), username and app password.
+3. Select **Enable and sync**, check the destination, then confirm. If Tampermonkey prompts, allow only your WebDAV host. If blocked, add that hostname to the user domain whitelist in the script’s Settings in Tampermonkey, reload and try again. No wildcard permission is needed.
+4. Wait for **Last synced** on the first device before connecting the others to the same folder. The first sync merges both histories. Existing remote language, appearance and automatic-opening choices win initially. Later changes use the latest edit time per preference. Zotero scope, the online school icon switch and cache, per-tab visit markers and connection details remain local.
+
+**When it runs:** While a supported page or library tab is visible, edits trigger sync after about 2.5 seconds. Idle pages check the server about every five minutes. Sync does not run when the browser is closed. Offline changes stay local until another attempt. Use **Sync now** in Library settings before switching devices.
+
+**Merge rules:** Records match by DOI or recorded URL. A URL that maps to conflicting DOIs remains separate. Sync merges known visit times without recording new opens. Identical timestamps retain the larger multiplicity, and legacy visits with no recorded time retain the larger unknown remainder. The most recent 5,000 papers are kept. **Deleting a paper or clearing history propagates to other devices.** Deletion markers (DOI or URL and time) or a clear time prevent old copies from restoring deleted visits. A later visit can record a paper again.
+
+**Server requirements:** HTTPS, Basic authentication, GET, PUT, strong ETags and conditional writes. The script uses `paper-trail-v1.json` (64 MiB limit) inside the folder. It does not create folders or follow redirects. If writes conflict, it downloads and merges again for up to three attempts. Authentication errors, invalid files, a missing previously synced file or missing strong ETags pause automatic retries. Check permissions, backups and server compatibility before using **Sync now**. To change accounts or folders, use **Disconnect** first. This forgets the local credentials without deleting either history. Sync pending deletions before disconnecting.
 
 ## Zotero lookup
 
@@ -97,6 +113,7 @@ Local names distinguish campuses such as China University of Mining and Technolo
 ## Privacy and storage
 
 - Tampermonkey first matches academic sites, university domains and paper or profile paths, then the script checks the route, citations and structured data. A site outside these URL rules is not scanned, so unusual URLs can be missed. Only top-level pages run the script. There is no telemetry or background profile crawler.
+- **WebDAV** sends credentials and sync data only after opt-in to the configured server via HTTPS using `GM_xmlhttpRequest`, without browser cookies. The file is plain JSON and can include author emails, profile sources and URLs with private parameters. Use a trusted private folder. The app password is recoverable from local script storage, not included in the sync file or Paper Trail exports. A full Tampermonkey backup including script storage can contain credentials. Keep it private or disconnect first.
 - **Zotero lookup** uses anonymous, read-only requests to `http://127.0.0.1:23119/api/`. Search terms are the current paper’s DOI or the URL host and path, not URL query parameters, fragments, titles, authors or your reading list. Group mode also requests the local group list. Candidate data is compared in the tab. No Zotero item key goes into history or exports. No cloud API, account credentials, API key or write access is used. The script never starts Zotero automatically.
 - **Online school icons** is on by default. As a school becomes visible on an author, institution or location page, Paper Trail may send the school name to [ROR](https://ror.org/) (`api.ror.org`), without waiting for a click. It checks for a unique match and a matching country when known. Only the website domain goes to Google's favicon service (`t2.gstatic.com`). A school detail can also request a missing website for an older icon. These anonymous `GM_xmlhttpRequest` calls do not include author names, addresses, emails, article URLs or history. Each panel handles at most three school lookups at once. Website icons are not necessarily official seals. The Penn State fallback comes from its [site icon](https://www.psu.edu/favicon.ico).
 - Local site icons for Hong Kong Polytechnic University and [Tongji University](https://www.tongji.edu.cn/images/favicon.png) also remain available with online lookups disabled.
@@ -109,4 +126,4 @@ Local names distinguish campuses such as China University of Mining and Technolo
 
 Export your records and back up the original script first. Older installations are named **Paper Reading Tracker**. Update that entry to **Paper Trail** and reload all open article tabs. If prompted to install a second script, cancel and paste the full updated script into the original entry’s editor instead. Do not delete the old installation first: separate installations do not automatically share storage.
 
-**Clear history** asks for confirmation and clears paper records and the icon cache, not your preferences. There is no undo or built-in JSON import.
+**Clear history** asks for confirmation and clears paper records and the local icon cache, not your preferences. Clearing also propagates to other devices when WebDAV is enabled. There is no undo or built-in JSON import.

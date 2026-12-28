@@ -1,5 +1,6 @@
 # Changelog
 
+[0.12.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.12.0
 [0.11.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.11.1
 [0.11.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.11.0
 [0.10.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.10.0
@@ -19,6 +20,44 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.12.0] - 2026-12-29
+
+### English
+
+Sync reading history between devices through your own private WebDAV folder. Tampermonkey’s built-in Script Sync still handles the script itself, not its stored records.
+
+#### Upgrade Notes
+
+Update the existing script and reload your tabs. WebDAV is **off by default**. Back up each device first. Under **Library → Settings → WebDAV sync**, enter an existing HTTPS folder, username and app password. Confirm **Enable and sync** on one device, then connect the others to the same folder. Allow only the WebDAV host in Tampermonkey.
+
+#### Added
+
+- Merge papers by DOI or matching URL, combine known visits, and sync language, appearance and automatic opening. Deleting papers and clearing history also affect connected devices. The 5,000-paper limit still applies.
+- A visible supported page checks after edits and about every five minutes. **Sync now** runs a manual check. **Disconnect** removes this device’s credentials without deleting either history.
+
+#### Privacy and compatibility
+
+- The private folder holds `paper-trail-v1.json` (plain JSON, up to 64 MiB). It may contain author contacts and private URLs. Credentials, Zotero settings and the school icon cache are not in the file. Protect full Tampermonkey backups because they can include credentials.
+- Requires HTTPS, Basic authentication, strong ETags and conditional PUT. Tested with a local HTTPS WebDAV server and two simulated script stores, not a hosted account.
+
+### 简体中文
+
+现在可以通过自己的私有 WebDAV 文件夹在设备间同步阅读历史。Tampermonkey 自带的“脚本同步”仍只负责脚本本身，不会自动带走阅读记录。
+
+#### 升级说明
+
+在原脚本中更新并刷新标签页。WebDAV **默认关闭**。请先备份各端记录，在“独立论文库 → 设置 → WebDAV 同步”填写已有的 HTTPS 文件夹、用户名和应用密码。先在一台设备确认“启用并同步”，再让其他设备连接同一目录。只需在 Tampermonkey 中放行该 WebDAV 主机。
+
+#### 新增
+
+- 按 DOI 或匹配网址合并论文和访问时间，同步语言、外观与自动展开。删除论文和清空历史也会同步到其他设备。仍保留最近 5,000 篇。
+- 受支持的页面在前台时，修改后自动同步，空闲时约每 5 分钟检查一次。可点“立即同步”手动检查。“断开连接”会移除本机凭据，不删除两端历史。
+
+#### 隐私与兼容性
+
+- 私有目录保存 `paper-trail-v1.json`（明文 JSON，上限 64 MiB），可能包含作者联系方式和私人网址，不含连接凭据、Zotero 设置或校徽缓存。Tampermonkey 完整备份可能包含凭据，请妥善保管。
+- 服务需支持 HTTPS、Basic 认证、强 ETag 和条件 PUT。已使用本机 HTTPS WebDAV 服务和两份模拟脚本存储验证，未连接真实网盘账号。
 
 ## [0.11.1] - 2026-12-28
 

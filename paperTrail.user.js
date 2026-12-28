@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.11.1
+// @version      0.12.0
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
@@ -36,7 +36,8 @@
   const STORAGE_KEY = 'paper-reading-tracker.records.v1';
   const REVISION_KEY = `${STORAGE_KEY}.revision`;
   const LIBRARY_URL = 'https://github.com/robots.txt#paper-trail-library';
-  const libraryMode = globalThis.location?.href === LIBRARY_URL;
+  const DAV_SETUP_URL = `${LIBRARY_URL}/webdav`;
+  const libraryMode = globalThis.location?.href === LIBRARY_URL || globalThis.location?.href === DAV_SETUP_URL;
   const MAX_RECORDS = 5000;
   const DOI_PATTERN = /10\.\d{4,9}\/[\-._;()/:A-Z0-9]+/i;
   const NON_PAPER_HOST_PATTERN = /(^|\.)((?:x|twitter|facebook|instagram|linkedin|reddit|youtube|tiktok)\.com|threads\.net|bsky\.app)$/i;
@@ -1856,16 +1857,16 @@
     const refs = profileMatches(profile);
     matchedProfile = refs.length ? profile : null;
     if (!refs.length) return false;
-    let changed = false;
+    const edited = [];
     for (const { row, index, author } of refs) {
       const updated = signedAuthor(combinePeople([author, profile]), index, author.isCorrespondingAuthor, author.isCoFirstAuthor);
       if (JSON.stringify(author) === JSON.stringify(updated)) continue;
       row.authorDetails = displayAuthors(row).slice();
       row.authorDetails[index] = updated;
-      changed = true;
+      edited.push(row.key);
     }
-    if (changed) await saveRecords();
-    return changed;
+    if (edited.length) await saveRecords({ edited });
+    return edited.length > 0;
   }
 
   // Bounded text sampling avoids forcing layout with body.innerText on long articles.
@@ -2072,6 +2073,7 @@
     if (document.hidden || document.prerendering || (!routeActive && !libraryMode)) return;
     // Storage events and publisher DOM updates are independent. Read both on return.
     catchUp();
+    scheduleDav(1500);
     if (!libraryMode) {
       refreshZotero();
       widget?.autoOpen?.();
@@ -2116,7 +2118,7 @@
     window.addEventListener('focus', activate);
   }
 
-  async function saveRecords() {
+  async function saveRecords(change) {
     dataGeneration++;
     records.sort((a, b) => String(b.lastSeenAt).localeCompare(String(a.lastSeenAt)));
     if (records.length > MAX_RECORDS) records = records.slice(0, MAX_RECORDS);
@@ -2130,6 +2132,7 @@
           loadedRevision = revision;
         } catch { /* The array write succeeded; retain the listener and full-read fallback. */ }
       }
+      markDavChange(change);
     } else {
       // Never write collected profile details to storage readable by the host site.
       localStorage.setItem(STORAGE_KEY, JSON.stringify(records.map(({ authorDetails, ...paper }) => paper)));
@@ -2191,7 +2194,7 @@
       }
     }
 
-    if (original !== JSON.stringify(record)) await saveRecords();
+    if (original !== JSON.stringify(record)) await saveRecords({ edited: [record.key] });
     seenInDocument.add(record.key);
     const visitDay = counted ? today : previousDay || today;
     if (visits.days[record.key] !== visitDay) {
@@ -2210,6 +2213,12 @@
   const LOGOS_KEY = 'paperTrail.onlineLogos';
   const ZOTERO_KEY = 'paperTrail.zoteroScope';
   const AUTO_OPEN_KEY = 'paperTrail.autoOpen';
+  const DAV_KEY = 'paperTrail.webdav.connection';
+  const DAV_META = 'paperTrail.webdav.changes';
+  const DAV_STATUS = 'paperTrail.webdav.status';
+  const davPreferences = new Map([
+    [LANGUAGE_KEY, ['auto', 'en', 'zh']], [THEME_KEY, ['auto', 'light', 'dark']], [AUTO_OPEN_KEY, [true, false]],
+  ]);
   const CREST_CACHE = 'paperTrail.institutionIcons.v1';
   const crestRequests = new Map();
   const messages = {
@@ -2223,6 +2232,21 @@
         missing: 'No exact match in the selected libraries.', unavailable: 'Cannot reach Zotero on this computer.',
         denied: 'Enable the local API in Zotero.', incomplete: 'Search incomplete. Try again.' },
       settings: 'Settings', iconPrivacy: 'Look up school names with ROR and website icons with Google. Cached results stay available when off.',
+      davTitle: 'WebDAV sync', davServer: 'WebDAV folder URL', davAccount: 'Username', davPassword: 'App password',
+      davSave: 'Enable and sync', davSync: 'Sync now', davDisconnect: 'Disconnect', davOpenLibrary: 'Manage in Library',
+      davHelp: 'Sync history, language, appearance and automatic opening. Use the same private HTTPS folder on each device. The JSON file may include author contacts and private URLs. Credentials stay in Tampermonkey storage on this device.',
+      davConfirm: 'Merge with this folder? The file is not encrypted at rest by Paper Trail. Deletions and clearing history will sync across devices.',
+      davRemove: 'Disconnect this device and forget its credentials? Both local and remote history will remain.',
+      davDelete: 'This deletion also applies to the other devices using this folder.',
+      davOff: 'Off', davConnected: 'Waiting to sync', davSyncing: 'Syncing…', davSynced: 'Last synced', davPending: 'Changes pending',
+      davErrors: {
+        network: 'Connection failed. Check your network and allow your WebDAV host in Tampermonkey. Local changes are kept.',
+        access: 'Access denied. Check permissions or reconnect with a valid app password.',
+        address: 'Use an existing HTTPS folder, without a query, redirect or filename.', credentials: 'Enter your username and app password.',
+        invalid: 'Invalid sync file. Check the folder and restore a valid copy.', unsafe: 'No strong ETag. This server cannot safely update the file.',
+        conflict: 'Changes arrived during sync. Please retry.', missing: 'Remote file missing. Restore it or reconnect to start again.',
+        size: 'File too large or server quota exceeded.', local: 'Check local history and Tampermonkey storage.', cancelled: 'Sync stopped.',
+      },
       maximize: 'Open library in a new tab', library: 'Library', explore: 'Browse by', local: 'Stored locally',
       panes: { papers: 'All papers', revisited: 'Opened again', author: 'Scholars', institution: 'Institutions', location: 'Locations', journal: 'Journals', publisher: 'Publishers', settings: 'Settings' },
       searchPapers: 'Search title, author, journal or DOI', searchIndex: 'Search this list', noMatch: 'No matches. Try a different search.',
@@ -2260,6 +2284,21 @@
       open: '查看已记录论文', heading: '已记录论文', close: '关闭', language: '语言', auto: '跟随浏览器',
       appearance: '外观', light: '浅色', dark: '深色', onlineIcons: '在线校徽', enabled: '开启', disabled: '关闭',
       settings: '设置', iconPrivacy: '向 ROR 查询学校名，向 Google 查询官网图标。关闭后仍可使用已有缓存。',
+      davTitle: 'WebDAV 同步', davServer: 'WebDAV 文件夹地址', davAccount: '用户名', davPassword: '应用密码',
+      davSave: '启用并同步', davSync: '立即同步', davDisconnect: '断开连接', davOpenLibrary: '在论文库管理',
+      davHelp: '同步阅读历史、语言、外观和自动展开。请在各设备填入同一私有 HTTPS 文件夹。JSON 文件可能包含作者联系方式和私人网址。凭据仅保存在本机 Tampermonkey 脚本存储中。',
+      davConfirm: '确认与此文件夹合并？同步文件本身未加密。删除论文和清空记录也会同步到其他设备。',
+      davRemove: '断开本机连接并移除凭据？本机和远端的阅读记录都会保留。',
+      davDelete: '此删除操作还会同步到使用同一文件夹的其他设备。',
+      davOff: '未开启', davConnected: '等待同步', davSyncing: '正在同步…', davSynced: '上次同步', davPending: '有修改待同步',
+      davErrors: {
+        network: '连接失败，已保留本地修改。请检查网络并在 Tampermonkey 中放行 WebDAV 主机。',
+        access: '访问被拒绝。请检查权限，或断开后使用正确的应用密码重新连接。',
+        address: '请输入已存在的 HTTPS 文件夹地址，不含查询参数、重定向或文件名。', credentials: '请输入用户名和应用密码。',
+        invalid: '同步文件格式错误，请核对目录并恢复有效备份。', unsafe: '服务器未提供强 ETag，无法安全更新文件。',
+        conflict: '同步时检测到其他修改，请重试。', missing: '远端文件已丢失。请先恢复文件，或断开后重新连接。',
+        size: '文件过大或服务器空间不足。', local: '请检查本地历史与脚本存储。', cancelled: '同步已中止。',
+      },
       zoteroScope: 'Zotero 核对', zoteroPersonal: '个人库', zoteroGroups: '个人库和群组库', zoteroOff: '关闭',
       zoteroOpen: '已存入 Zotero · 打开对应条目', zoteroRefresh: '立即核对',
       zoteroHelp: '仅在本机只读核对。请保持 Zotero 运行，并在 Zotero 的“设置 → 高级”中启用本地 API。',
@@ -2795,13 +2834,384 @@
     });
   }
 
+  // WebDAV exchanges one versioned document, never a dump of userscript storage.
+  const davFormat = 'paper-trail/1';
+  const davLimit = 64 * 1024 * 1024;
+  const davToken = () => `${Date.now()}:${Math.random()}`;
+  const davObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const davTime = (v) => Number.isSafeInteger(v) && v >= 0 && v < 8640000000000000;
+
+  function davConnection() {
+    if (typeof GM_getValue !== 'function' || typeof GM_setValue !== 'function' || typeof GM_xmlhttpRequest !== 'function') return null;
+    try {
+      const saved = GM_getValue(DAV_KEY, null);
+      return saved?.id && saved.folder && saved.auth && saved.user ? saved : null;
+    } catch { return null; }
+  }
+
+  const davKey = (v) => typeof v === 'string' && (/^doi:10\.\d{4,9}\/\S+$/i.test(v) ||
+    (v.startsWith('url:') && /^https?:\/\//i.test(v.slice(4)) && Boolean(webLink(v.slice(4)))));
+
+  function davMeta(connection) {
+    const data = GM_getValue(DAV_META, null);
+    return data?.id === connection.id ? {
+      id: connection.id, stamp: data.stamp || '', cleared: davTime(data.cleared) ? data.cleared : 0,
+      deleted: davObject(data.deleted) ? data.deleted : {}, edits: davObject(data.edits) ? data.edits : {}, clocks: davObject(data.clocks) ? data.clocks : {},
+    } : { id: connection.id, stamp: '', cleared: 0, deleted: {}, edits: {}, clocks: {} };
+  }
+
+  function markDavChange(change) {
+    try { recordDavChange(change); }
+    catch {
+      try { GM_setValue(DAV_STATUS, { id: davConnection()?.id, error: 'local' }); } catch { /* Storage unavailable. */ }
+      widget?.syncDavUI?.();
+    }
+  }
+  function recordDavChange({ edited = [], removed = [], clear, preference } = {}) {
+    const connection = davConnection();
+    if (!connection) return;
+    const meta = davMeta(connection);
+    const now = Date.now();
+    if (clear) {
+      meta.cleared = now;
+      meta.deleted = {};
+      meta.edits = {};
+    } else {
+      for (const row of removed) {
+        for (const key of davAliases(row)) {
+          // A DOI's URL alias can retire an old URL-only copy, never a different DOI.
+          const marker = row.doi && key !== row.key ? `alias:${key}` : key;
+          meta.deleted[marker] = now;
+        }
+        delete meta.edits[row.key];
+      }
+      for (const key of edited) meta.edits[key] = now;
+    }
+    if (preference) meta.clocks[preference] = now;
+    meta.stamp = davToken();
+    GM_setValue(DAV_META, meta);
+    widget?.syncDavUI?.();
+    scheduleDav(2500);
+  }
+
+  function davAliases(row) {
+    return unique([row.key, ...values(row.sourceUrls).filter((url) => /^https?:\/\//i.test(url)).map((url) => `url:${url}`)]);
+  }
+
+  function validDavRow(row) {
+    const strings = (v) => v == null || (Array.isArray(v) && v.every((s) => typeof s === 'string'));
+    const fields = (obj, names) => names.every((name) => obj[name] == null || typeof obj[name] === 'string');
+    const validUnit = (u) => davObject(u) && typeof u.name === 'string' && fields(u, ['url','raw','description','locality','postal','logo']) &&
+      (!u.logo || !!localLogo(u.logo)) && (!u.locations || (Array.isArray(u.locations) && u.locations.every((p) =>
+        davObject(p) && typeof p.name === 'string' && fields(p, ['code','kind','url']))));
+    if (!davObject(row) || !davKey(row.key) || row.key !== makeKey(row) || typeof row.title !== 'string' ||
+        !fields(row, ['doi','link','journal','publisher','journalUrl','publisherUrl', ...dateFields]) ||
+        !isoTime(row.firstSeenAt) || !isoTime(row.lastSeenAt) || !Number.isSafeInteger(row.visitCount) || row.visitCount < 1 ||
+        !strings(row.authors) || !strings(row.sourceUrls) || !strings(row.evidence) || !strings(row.openTimes) ||
+        row.openTimes?.some((t) => !isoTime(t))) return false;
+    return !row.authorDetails || (Array.isArray(row.authorDetails) && row.authorDetails.every((a) =>
+      davObject(a) && typeof a.name === 'string' && fields(a, ['orcid']) && strings(a.roleNotes) &&
+      personFields.every((field) => field === 'affiliationDetails' ? !a[field] || (Array.isArray(a[field]) && a[field].every(validUnit)) : strings(a[field]))));
+  }
+
+  function parseDavDocument(raw) {
+    if (typeof raw !== 'string' || raw.length > davLimit) throw new Error('invalid');
+    let doc;
+    try {
+      doc = JSON.parse(raw, (key, value) => {
+        if (['__proto__', 'prototype', 'constructor'].includes(key)) throw new Error();
+        return value;
+      });
+    } catch { throw new Error('invalid'); }
+    const times = (map, allowAliases = false) => davObject(map) && Object.entries(map).every(([k, v]) =>
+      davTime(v) && (davKey(k) || (allowAliases && k.startsWith('alias:url:') && davKey(k.slice(6)))));
+    if (doc?.format !== davFormat || !Array.isArray(doc.papers) || doc.papers.length > MAX_RECORDS ||
+        !doc.papers.every(validDavRow) || !times(doc.deleted, true) || !times(doc.edits) || !davTime(doc.cleared) ||
+        !davObject(doc.preferences) || !Object.entries(doc.preferences).every(([k, p]) =>
+          davObject(p) && davPreferences.get(k)?.includes(p.value) && davTime(p.at))) throw new Error('invalid');
+    return doc;
+  }
+
+  function davSnapshot(meta) {
+    const preferences = {};
+    for (const [key, allowed] of davPreferences) {
+      const value = GM_getValue(key, allowed[0]);
+      preferences[key] = { value: allowed.includes(value) ? value : allowed[0], at: meta.clocks[key] || 0 };
+    }
+    const papers = readRecords();
+    if (!papers.every(validDavRow)) throw new Error('local');
+    return { format: davFormat, papers, cleared: meta.cleared, deleted: meta.deleted, edits: meta.edits, preferences };
+  }
+
+  // Multiset union keeps repeated equal timestamps already present on one device.
+  // Legacy visits without a timestamp contribute their maximum known remainder only once.
+  function mergeDavPaper(older, newer) {
+    if (JSON.stringify(older) === JSON.stringify(newer)) return newer;
+    const a = visitTimeline(older), b = visitTimeline(newer);
+    const unknown = Math.max(0, older.visitCount - a.length, newer.visitCount - b.length);
+    const counts = new Map();
+    for (const time of a) counts.set(time, (counts.get(time) || 0) + 1);
+    for (const time of b) {
+      if (counts.get(time)) counts.set(time, counts.get(time) - 1);
+      else a.push(time);
+    }
+    const openTimes = a.sort();
+    const row = { ...older, ...metadataUpdates(older, newer) };
+    const identified = newer.doi ? newer : older;
+    row.doi = identified.doi || '';
+    row.link = row.doi || identified.link;
+    row.key = identified.key;
+    row.authorDetails = mergeByline(older, newer);
+    row.authors = row.authorDetails.map((author) => author.name);
+    for (const field of ['sourceUrls', 'evidence']) row[field] = unique([...values(older[field]), ...values(newer[field])]).sort();
+    return { ...row, openTimes, firstSeenAt: openTimes[0], lastSeenAt: openTimes.at(-1), visitCount: openTimes.length + unknown };
+  }
+
+  function mergeDav(local, remote) {
+    const cleared = Math.max(local.cleared, remote?.cleared || 0);
+    const deleted = {}, edits = {}, preferences = {};
+    const papers = new Map(), aliases = new Map();
+    const sources = remote ? [local, remote] : [local];
+    for (const source of sources) {
+      for (const [key, when] of Object.entries(source.deleted)) {
+        if (when > cleared) deleted[key] = Math.max(deleted[key] || 0, when);
+      }
+      for (const [key, setting] of Object.entries(source.preferences)) {
+        if (!preferences[key] || setting.at >= preferences[key].at) preferences[key] = setting;
+      }
+      for (const row of source.papers) {
+        if (!row.doi) continue;
+        for (const key of davAliases(row)) {
+          if (key !== row.key) aliases.set(key, aliases.has(key) && aliases.get(key) !== row.key ? null : row.key);
+        }
+      }
+    }
+    for (const source of sources) {
+      for (let row of source.papers) {
+        const key = aliases.get(row.key) || row.key;
+        let cutoff = Math.max(cleared, deleted[row.key] || 0, deleted[key] || 0);
+        if (!row.doi) cutoff = Math.max(cutoff, deleted[`alias:${row.key}`] || 0);
+        for (const alias of davAliases(row)) if (aliases.get(alias) === key) cutoff = Math.max(cutoff, deleted[alias] || 0);
+        if (cutoff && Date.parse(row.firstSeenAt) <= cutoff) {
+          const openTimes = visitTimeline(row).filter((time) => Date.parse(time) > cutoff).reverse();
+          if (!openTimes.length) continue;
+          row = { ...row, openTimes, firstSeenAt: openTimes[0], lastSeenAt: openTimes.at(-1), visitCount: openTimes.length };
+        }
+        const at = source.edits[row.key] || Date.parse(row.lastSeenAt);
+        const prior = papers.get(key);
+        if (prior) row = at >= edits[key] ? mergeDavPaper(prior, row) : mergeDavPaper(row, prior);
+        papers.set(key, row);
+        edits[key] = Math.max(at, edits[key] || 0);
+      }
+    }
+    const sorted = [...papers.values()].sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt) || a.key.localeCompare(b.key, 'en'));
+    const kept = sorted.slice(0, MAX_RECORDS);
+    const versions = Object.fromEntries(kept.map((row) => [row.key, edits[aliases.get(row.key) || row.key]]));
+    const markers = Object.fromEntries(Object.keys(deleted).sort().map((key) => [key, deleted[key]]));
+    return { format: davFormat, papers: kept, cleared, deleted: markers, edits: versions, preferences };
+  }
+
+  const davFile = 'paper-trail-v1.json';
+  const davInterval = 5 * 60 * 1000;
+  let davTimer, davJob, davRequest;
+
+  function davFolder(input) {
+    let url;
+    try { url = new URL(input.trim()); } catch { throw new Error('address'); }
+    if (url.protocol !== 'https:' || url.username || url.password || /[?#]/.test(url.href) ||
+        !/^https:\/\//i.test(input.trim()) || /[\\\r\n]/.test(input) || /\.json\/?$/i.test(url.pathname)) throw new Error('address');
+    return url.href.replace(/\/*$/, '/');
+  }
+
+  function makeDavConnection(folder, account, secret) {
+    const user = account.trim();
+    if (!user || /[:\r\n]/.test(user) || !secret || /[\r\n]/.test(secret) || user.length + secret.length > 4096) throw new Error('credentials');
+    const auth = btoa(String.fromCharCode(...new TextEncoder().encode(`${user}:${secret}`)));
+    return { id: davToken(), folder: davFolder(folder), user, auth };
+  }
+  function davStatus(connection) {
+    const value = GM_getValue(DAV_STATUS, null);
+    return value?.id === connection.id ? value : { id: connection.id };
+  }
+
+  const davBusy = (state) => state.run && state.until > Date.now();
+  const davPaused = (state) => ['access', 'invalid', 'unsafe', 'missing', 'address', 'size', 'local'].includes(state.error);
+  const davActive = () => !document.hidden && !document.prerendering && (routeActive || libraryMode);
+
+  function scheduleDav(delay = davInterval) {
+    if (davTimer) clearTimeout(davTimer);
+    davTimer = null;
+    const connection = davConnection();
+    if (!connection || !davActive() || davPaused(davStatus(connection))) return;
+    davTimer = setTimeout(() => { davTimer = null; runDav(false); }, delay);
+  }
+
+  function requestDav(connection, method, headers = {}, data) {
+    const url = davFolder(connection.folder) + davFile;
+    return new Promise((resolve, reject) => {
+      let handle, done = false;
+      const finish = (error, result) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (davRequest?.abort === abort) davRequest = null;
+        if (error) reject(new Error(error));
+        else resolve(result);
+      };
+      const abort = (reason = 'cancelled') => { finish(reason); handle?.abort?.(); };
+      const timer = setTimeout(() => abort('network'), 30000);
+      davRequest = { id: connection.id, abort };
+      try {
+        handle = GM_xmlhttpRequest({
+          method, url, data, anonymous: true, redirect: 'error', nocache: true,
+          headers: { Accept: 'application/json', Authorization: `Basic ${connection.auth}`, ...headers },
+          onprogress(event) { if (event.loaded > davLimit) abort('size'); },
+          onerror: () => finish('network'), ontimeout: () => finish('network'), onabort: () => finish('cancelled'),
+          onload(result) {
+            const { status, finalUrl, responseHeaders } = result;
+            if (finalUrl && finalUrl !== url) return finish('address');
+            if ([401, 403].includes(status)) return finish('access');
+            if (status === 412) return finish('conflict');
+            if ([409, 404].includes(status) && method === 'PUT') return finish('address');
+            if ([413, 507].includes(status)) return finish('size');
+            if (method === 'PUT' ? ![200, 201, 204].includes(status) : ![200, 304, 404].includes(status)) return finish('network');
+            const etag = responseHeaders?.match(/^etag:[ \t]*("[^"\r\n]+")\s*$/im)?.[1];
+            finish(null, { status, etag, raw: result.responseText });
+          },
+        });
+      } catch { finish('network'); }
+    });
+  }
+
+  async function readDav(connection, etag) {
+    const result = await requestDav(connection, 'GET', etag ? { 'If-None-Match': etag } : {});
+    if (result.status === 304 && !etag) throw new Error('invalid');
+    if (result.status === 200) {
+      result.doc = parseDavDocument(result.raw);
+      if (!result.etag) throw new Error('unsafe');
+    }
+    return result;
+  }
+
+  function applyDav(merged, local, meta) {
+    const clocks = {};
+    for (const [key, { value, at }] of Object.entries(merged.preferences)) {
+      if (value !== local.preferences[key].value) GM_setValue(key, value);
+      clocks[key] = at;
+    }
+    const { deleted, cleared, edits, papers } = merged;
+    const nextMeta = { ...meta, deleted, cleared, edits, clocks };
+    if (JSON.stringify(nextMeta) !== JSON.stringify(meta)) GM_setValue(DAV_META, nextMeta);
+    if (JSON.stringify(papers) !== JSON.stringify(local.papers)) {
+      // Do not call recordPaper or requeue a local edit for a remote notification.
+      GM_setValue(STORAGE_KEY, papers);
+      const revision = davToken();
+      GM_setValue(REVISION_KEY, revision);
+      loadedRevision = revision;
+      syncRecords(papers, true);
+    }
+    widget?.syncSettings?.();
+  }
+
+  async function exchangeDav(connection, state, manual) {
+    const check = () => {
+      if (davConnection()?.id !== connection.id || davStatus(connection).run !== state.run) throw new Error('cancelled');
+    };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      check();
+      const revision = historyRevision();
+      const meta = davMeta(connection);
+      const unchanged = () => historyRevision() === revision && davMeta(connection).stamp === meta.stamp;
+      const cached = !attempt && !manual && state.stamp === meta.stamp && revision === state.revision && state.etag;
+      const remote = await readDav(connection, cached);
+      check();
+      if (!unchanged()) continue;
+      if (remote.status === 304) return { etag: state.etag, stamp: meta.stamp, revision };
+      if (remote.status === 404 && state.last) throw new Error('missing');
+      const local = davSnapshot(meta);
+      const merged = mergeDav(local, remote.doc);
+      const raw = JSON.stringify(merged);
+      if (raw.length > davLimit || new TextEncoder().encode(raw).length > davLimit) throw new Error('size');
+      let etag = remote.etag;
+      if (raw !== remote.raw) {
+        const condition = remote.doc ? { 'If-Match': remote.etag } : { 'If-None-Match': '*' };
+        try {
+          const put = await requestDav(connection, 'PUT', { ...condition, 'Content-Type': 'application/json; charset=utf-8' }, raw);
+          check();
+          etag = put.etag;
+          if (!etag || !state.last || put.status === 200) {
+            const verify = await readDav(connection);
+            if (verify.raw !== raw) throw new Error('conflict');
+            etag = verify.etag;
+          }
+        } catch (error) {
+          if (error.message === 'conflict') continue;
+          throw error;
+        }
+      }
+      check();
+      if (!unchanged()) continue;
+      applyDav(merged, local, meta);
+      return { etag, stamp: meta.stamp, revision: historyRevision() };
+    }
+    throw new Error('conflict');
+  }
+
+  function runDav(manual = true) {
+    const connection = davConnection();
+    if (!connection || !davActive()) return;
+    if (davJob) return davJob;
+    const status = davStatus(connection);
+    if (davBusy(status)) { scheduleDav(30000); return; }
+    if (!manual) {
+      if (davPaused(status)) return;
+      const dirty = status.stamp !== davMeta(connection).stamp || status.revision !== historyRevision();
+      const wait = (status.attempt || 0) + (status.error ? 60000 : davInterval) - Date.now();
+      if ((!dirty || status.error) && wait > 0) { scheduleDav(wait); return; }
+    }
+    const state = { ...status, error: '', run: davToken(), until: Date.now() + 100000 };
+    GM_setValue(DAV_STATUS, state);
+    widget?.syncDavUI?.();
+    davJob = exchangeDav(connection, state, manual).then((success) => ({ ...success, last: Date.now() }), (error) => ({
+      error: ['access','invalid','unsafe','address','size','local','conflict','missing','network','cancelled'].includes(error.message) ? error.message : 'local',
+    })).then((result) => {
+      if (davConnection()?.id === connection.id && davStatus(connection).run === state.run) {
+        GM_setValue(DAV_STATUS, { ...status, error: '', ...result, attempt: Date.now(), run: '', until: 0 });
+      }
+      return result;
+    }).finally(() => {
+      davJob = null;
+      widget?.syncDavUI?.();
+      scheduleDav(davConnection()?.id === connection.id ? davInterval : 1500);
+    });
+    return davJob;
+  }
+
+  function watchDav() {
+    if (typeof GM_xmlhttpRequest !== 'function' || typeof GM_setValue !== 'function' || typeof GM_getValue !== 'function') return;
+    if (typeof GM_addValueChangeListener === 'function') {
+      for (const key of [DAV_KEY, DAV_STATUS, DAV_META]) {
+        try {
+          GM_addValueChangeListener(key, (_key, _old, _next, remote) => {
+            if (!remote) return;
+            if (key === DAV_KEY && davRequest && davRequest.id !== davConnection()?.id) davRequest.abort();
+            widget?.syncDavUI?.();
+            if (key !== DAV_STATUS) scheduleDav(3000);
+          });
+        } catch { /* Recheck on focus and on the next scheduled sync. */ }
+      }
+    }
+    window.addEventListener('online', () => scheduleDav(1000));
+    scheduleDav(1500);
+  }
+
   async function removePapers(key) {
     loadRecords();
     const removed = records.filter((row) => key == null || row.key === key);
     if (!removed.length) return;
     const before = records;
     records = key == null ? [] : records.filter((row) => row.key !== key);
-    try { await saveRecords(); } catch (error) { records = before; throw error; }
+    try { await saveRecords({ removed, clear: key == null }); } catch (error) { records = before; throw error; }
     if (key == null) {
       crestRequests.clear();
       try { if (readCrests().length) GM_setValue(CREST_CACHE, []); } catch { /* History deletion succeeded. */ }
@@ -3137,7 +3547,7 @@
         .setting { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 0; border-top: 1px solid var(--line); color: var(--ink); font-size: 14px; font-weight: 550; }
         .setting select { min-width: min(160px, 100%); max-width: 100%; }
         .setting small { display: block; flex-basis: 100%; font-size: 12px; line-height: 1.55; font-weight: 400; color: var(--muted); }
-        .setting input { width: 18px; height: 18px; accent-color: var(--link); margin: 6px 0; cursor: pointer; }
+        .setting input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--link); margin: 6px 0; cursor: pointer; }
         .actions { border-top: 1px solid var(--line); }
         [data-action="clear"] { margin-left: auto; border-color: transparent; color: var(--danger); }
         [data-action="clear"]:hover { background: var(--danger-bg); }
@@ -3158,6 +3568,18 @@
         .zotero-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-basis: 100%; color: var(--muted); font-weight: 400; font-size: 13px; }
         .zotero-status button { flex: none; }
         .zotero-status button:disabled { opacity: .6; cursor: default; }
+        .dav-setting { gap: 10px 16px; }
+        .dav-config { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; flex-basis: 100%; min-width: 0; }
+        .dav-config label { display: grid; gap: 4px; min-width: 0; font-size: 13px; font-weight: 500; }
+        .dav-config label:first-child, .dav-config .dav-actions { grid-column: 1 / -1; }
+        .dav-config input { width: 100%; min-width: 0; height: 38px; background: var(--surface); color: var(--ink); padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; font-size: 14px; }
+        .dav-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .dav-actions button:disabled { opacity: .55; cursor: default; }
+        [data-label="davSave"] { background: var(--link); color: var(--surface); border-color: var(--link); font-weight: 600; }
+        .dav-status { color: var(--muted); font-weight: 400; font-size: 13px; overflow-wrap: anywhere; }
+        .dav-status.failed { color: var(--danger); }
+        .dav-library-link { color: var(--link); font-size: 13px; }
+        .dav-folder { overflow-wrap: anywhere; }
         .browse-controls { display: grid; grid-template-columns: 1.2fr .86fr 1.06fr 1.3fr; gap: 10px; padding: 0 18px 14px; border-bottom: 1px solid var(--line); flex: none; }
         .browse-controls:has(label.hidden) { grid-template-columns: 1.2fr .9fr 1.3fr; }
         .browse-controls label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; font-weight: 550; }
@@ -3285,6 +3707,7 @@
         .more { margin: 12px auto; display: block; }
         .header strong { overflow-wrap: anywhere; }
         @container panel (max-width: 650px) {
+          .dav-config { grid-template-columns: 1fr; }
           .browse-controls, .browse-controls:has(label.hidden) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
           .browse-controls:has(label.hidden) .role-control { grid-column: 1 / -1; }
         }
@@ -3428,6 +3851,21 @@
             <small id="zotero-help" data-label="zoteroHelp"></small>
             <div class="zotero-status"><span role="status"></span><button type="button" data-label="zoteroRefresh"></button></div>
           </div>
+          <div class="setting dav-setting" id="dav-setting">
+            <strong data-label="davTitle"></strong>
+            <span class="dav-status" role="status"></span>
+            ${libraryMode ? `
+              <small data-label="davHelp"></small>
+              <small class="dav-folder hidden"></small>
+              <div class="dav-config">
+                <label><span data-label="davServer"></span><input id="dav-server" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://dav.example.org/PaperTrail/"></label>
+                <label><span data-label="davAccount"></span><input id="dav-account" type="text" autocomplete="off" spellcheck="false"></label>
+                <label><span data-label="davPassword"></span><input id="dav-secret" type="password" autocomplete="new-password"></label>
+                <div class="dav-actions"><button type="button" data-label="davSave"></button></div>
+              </div>
+              <div class="dav-actions dav-connected hidden"><button type="button" data-label="davSync"></button><button type="button" data-label="davDisconnect"></button></div>` :
+              `<a class="dav-library-link" target="_blank" rel="noopener noreferrer" href="${DAV_SETUP_URL}" data-label="davOpenLibrary"></a>`}
+          </div>
         </section>
         <div class="browse-controls">
           <label><span data-label="sort"></span><select class="sort"><option value="recent" data-label="recent"></option><option value="count" data-label="count"></option><option value="processing" data-label="processing"></option><option value="journal" data-label="journal"></option></select></label>
@@ -3556,6 +3994,14 @@
     const zoteroChoice = shadow.querySelector('#preference-zotero');
     const zoteroStatus = shadow.querySelector('.zotero-status');
     const zoteroRefresh = zoteroStatus.querySelector('button');
+    const davSetting = shadow.querySelector('#dav-setting');
+    const davServer = shadow.querySelector('#dav-server');
+    const davAccount = shadow.querySelector('#dav-account');
+    const davSecret = shadow.querySelector('#dav-secret');
+    const davSave = davSetting.querySelector('[data-label="davSave"]');
+    const davSync = davSetting.querySelector('[data-label="davSync"]');
+    const davDisconnect = davSetting.querySelector('[data-label="davDisconnect"]');
+    const davStatusNode = davSetting.querySelector('.dav-status');
     let settingsState = null;
     const menuItems = new Map();
     const browserTheme = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -4260,6 +4706,7 @@
     }
     function leaveSettings(returnToList = true) {
       if (!settingsState) return;
+      if (davSecret) davSecret.value = '';
       const { scroll, panelScroll } = settingsState;
       settingsState = null;
       panel.classList.remove('settings-open');
@@ -4308,11 +4755,58 @@
       const id = GM_registerMenuCommand(label, action, { id: old?.id });
       menuItems.set(key, { label, id });
     }
+    function syncDavUI() {
+      const connection = davConnection();
+      const state = connection && davStatus(connection);
+      const busy = state && davBusy(state);
+      davStatusNode.classList.toggle('failed', Boolean(state?.error));
+      davStatusNode.textContent = !connection ? text.davOff : busy ? text.davSyncing :
+        state.error ? (text.davErrors[state.error] || text.davErrors.local) :
+        !state.last ? text.davConnected : state.revision !== historyRevision() || state.stamp !== davMeta(connection).stamp ? text.davPending :
+        `${text.davSynced} ${localIsoTime(new Date(state.last).toISOString()).replace('T', ' ')}`;
+      if (!libraryMode) return;
+      davSetting.querySelector('.dav-config').classList.toggle('hidden', Boolean(connection));
+      davSetting.querySelector('.dav-connected').classList.toggle('hidden', !connection);
+      const folder = davSetting.querySelector('.dav-folder');
+      folder.textContent = connection?.folder || '';
+      folder.classList.toggle('hidden', !connection);
+      davSave.disabled = typeof GM_getValue !== 'function' || typeof GM_setValue !== 'function' || typeof GM_xmlhttpRequest !== 'function';
+      davSync.disabled = Boolean(busy);
+      if (connection) davSecret.value = '';
+    }
+    function saveDavUI() {
+      if (!libraryMode || davConnection()) return;
+      try {
+        const connection = makeDavConnection(davServer.value, davAccount.value, davSecret.value);
+        if (!confirm(`${text.davConfirm}\n\n${connection.folder}${davFile}`)) return;
+        GM_setValue(DAV_KEY, connection);
+        davServer.value = davAccount.value = davSecret.value = '';
+        syncDavUI();
+        runDav(true);
+      } catch (error) {
+        davStatusNode.classList.add('failed');
+        davStatusNode.textContent = text.davErrors[error.message] || text.davErrors.local;
+      }
+    }
+    function disconnectDavUI() {
+      if (!libraryMode || !confirm(text.davRemove)) return;
+      try {
+        GM_setValue(DAV_KEY, null);
+        davRequest?.abort();
+        clearTimeout(davTimer);
+        davTimer = null;
+        GM_setValue(DAV_META, null);
+        GM_setValue(DAV_STATUS, null);
+      } catch { widget.showToast(text.preferenceError); }
+      syncDavUI();
+    }
+
     function choose(key, value) {
       try {
         if (key === LANGUAGE_KEY) saveLanguage(value);
         else if (typeof GM_setValue === 'function') GM_setValue(key, value);
         else localStorage.setItem(key, value);
+        if (davPreferences.has(key)) markDavChange({ preference: key });
         syncSettings();
       } catch {
         if (key === ZOTERO_KEY) zoteroChoice.value = zoteroScope();
@@ -4348,6 +4842,7 @@
         if (scope !== 'off') refreshZotero(true);
       }
       syncZotero();
+      syncDavUI();
       if (!online) crestRequests.clear();
       const iconsChanged = online !== lastOnline;
       lastOnline = online;
@@ -4380,6 +4875,9 @@
         catch { /* Focus and visibility changes also resynchronize preferences. */ }
       }
     }
+    davSave?.addEventListener('click', saveDavUI);
+    davSync?.addEventListener('click', () => runDav(true));
+    davDisconnect?.addEventListener('click', disconnectDavUI);
     sort.addEventListener('change', () => {
       direction.value = ['journal', 'processing'].includes(sort.value) ? 'asc' : 'desc';
       resetList();
@@ -4427,7 +4925,7 @@
       if (!item) return;
       const key = item.dataset.key;
       if (event.target.closest('[data-delete-key]')) {
-        if (!confirm(`${text.confirmDelete}\n\n${item.querySelector('.title').textContent}`)) return;
+        if (!confirm(`${text.confirmDelete}\n\n${item.querySelector('.title').textContent}${davConnection() ? '\n\n' + text.davDelete : ''}`)) return;
         try {
           await removePapers(key);
           render();
@@ -4448,12 +4946,19 @@
     shadow.querySelector('[data-action="csv"]').addEventListener('click', exportCsv);
     shadow.querySelector('[data-action="json"]').addEventListener('click', exportJson);
     shadow.querySelector('[data-action="clear"]').addEventListener('click', async () => {
-      if (!confirm(text.confirmClear)) return;
+      if (!confirm(text.confirmClear + (davConnection() ? '\n\n' + text.davDelete : ''))) return;
       try { await removePapers(null); resetList(); }
       catch { widget.showToast(text.storageError); }
     });
 
     widget = {
+      syncDavUI,
+      syncSettings,
+      openDavSettings() {
+        openSettings();
+        davSetting.scrollIntoView({ block: 'nearest' });
+        (davConnection() ? davSync : davServer).focus({ preventScroll: true });
+      },
       syncZotero,
       autoOpen() {
         if (libraryMode || !routeActive || !trackedRecord || !currentPaper || document.hidden || document.prerendering ||
@@ -4489,6 +4994,7 @@
     };
     if (libraryMode) setupLibrary();
     syncSettings();
+    watchDav();
     return widget;
   }
 
@@ -4821,6 +5327,7 @@
       listenForHistory();
       loadRecords();
       createWidget()?.openLibrary();
+      if (location.href === DAV_SETUP_URL) widget?.openDavSettings();
       return;
     }
     activateRoute();
