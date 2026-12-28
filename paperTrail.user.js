@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Reading Tracker
 // @namespace    local.paper-reading-tracker
-// @version      0.1.3
+// @version      0.1.4
 // @description  Automatically record opened paper pages and deduplicate them by DOI.
 // @match        *://*/*
 // @run-at       document-idle
@@ -262,15 +262,42 @@
     }));
   }
 
+  function isGateLabel(value) {
+    const text = cleanText(value);
+    return /^(?:just a moment|please wait|access denied|attention required|are you a robot|verify (?:that )?you are (?:a )?human|human verification|security check|captcha|人机验证|安全验证|请稍候|访问被拒绝)[.!?…？。！]*(?:\s*[-|–—]\s*.*)?$/i.test(text) ||
+      /^(?:checking your browser|verifying (?:that )?you are (?:a )?human|please wait while we verify|正在验证您是否为真人|正在检查您的浏览器)/i.test(text);
+  }
+
+  function isPlaceholderTitle(value) {
+    const title = cleanText(value);
+    return !title || isGateLabel(title) || title.toLowerCase() === location.hostname ||
+      /^(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?\/?$/i.test(title) ||
+      /^(?:loading|redirecting|正在加载|正在跳转)[.。…]*$/i.test(title);
+  }
+
+  function isVerificationPage(bodyText) {
+    // A normal article can mention CAPTCHA or embed one in a comment form.
+    if (isGateLabel(document.title) || isGateLabel(document.querySelector('h1')?.textContent)) return true;
+    if (document.querySelector('#challenge-form, #challenge-running, #cf-challenge-running, #challenge-stage, #px-captcha, form#captcha-form')) return true;
+    return /(?:verify (?:that )?you are (?:a )?human|verifying you are human|checking your browser before accessing|needs to review the security of your connection|enable javascript and cookies to continue|please complete the captcha|请完成人机验证|正在验证您是否为真人)/i.test(bodyText.slice(0, 500));
+  }
+
   function extractTitle(jsonLd) {
-    return firstNonEmpty(
-      getFirstMeta('citation_title', 'dc.title', 'dcterms.title'),
+    const candidates = [
+      ...getMetaValues('citation_title'),
+      ...getMetaValues('dc.title', 'dcterms.title'),
       jsonLd?.headline,
       jsonLd?.name,
       document.querySelector('h1')?.textContent,
       getFirstMeta('og:title'),
-      document.title
-    ).replace(/^\s*(?:article|paper)\s*[:|-]\s*/i, '');
+      document.title,
+    ];
+    for (const value of candidates) {
+      if (typeof value !== 'string') continue;
+      const title = cleanText(value).replace(/^(?:article|paper)\s*[:|-]\s*/i, '');
+      if (!isPlaceholderTitle(title)) return title;
+    }
+    return '';
   }
 
   function extractDates(jsonLd) {
@@ -304,6 +331,9 @@
   }
 
   function extractPaper() {
+    // Leave this navigation untracked until the publisher replaces the interstitial.
+    const bodyText = document.body?.innerText || '';
+    if (NON_PAPER_HOST_PATTERN.test(location.hostname) || isVerificationPage(bodyText)) return null;
     const jsonLdItems = readJsonLd();
     const jsonLd = findArticleJsonLd(jsonLdItems);
     const canonicalUrl = normalizeUrl(
@@ -311,7 +341,8 @@
       getFirstMeta('og:url') ||
       location.href
     );
-    const title = cleanText(extractTitle(jsonLd));
+    const title = extractTitle(jsonLd);
+    if (!title) return null;
     const authors = extractAuthors(jsonLd);
     const doi = extractDoi(jsonLd, canonicalUrl);
     const dates = extractDates(jsonLd);
@@ -320,9 +351,8 @@
       document.querySelector('[class*="abstract"], [id*="abstract"]')?.textContent
     );
     const hasArticleElement = Boolean(document.querySelector('article, main'));
-    const hasCitationTitle = Boolean(getFirstMeta('citation_title'));
+    const hasCitationTitle = getMetaValues('citation_title').some((value) => !isPlaceholderTitle(value));
     const hasAcademicDate = Boolean(dates.received || dates.accepted || dates.published);
-    const bodyText = document.body?.innerText || '';
     const paperMarkerPatterns = [
       /\babstract\b/i,
       /\bintroduction\b/i,
@@ -340,7 +370,6 @@
     const paperMarkerCount = paperMarkerPatterns.filter((pattern) => pattern.test(bodyText)).length;
     const hasPaperWords = paperMarkerCount >= 2;
     const pathLooksLikeList = /\/(?:search|results?|category|categories|topic|topics|issue|issues|archive|archives|authors?|collections?)(?:\/|$)/i.test(location.pathname);
-    const isKnownNonPaperHost = NON_PAPER_HOST_PATTERN.test(location.hostname);
     const articleType = jsonLdTypes(jsonLd);
     const isScholarlyJsonLd = articleType.includes('scholarlyarticle') || articleType.includes('medicalscholarlyarticle');
     const isArticleJsonLd = articleType.includes('article') && !articleType.some((type) => /newsarticle|blogposting|socialmediapost/.test(type));
@@ -355,11 +384,11 @@
     if (isScholarlyJsonLd || isArticleJsonLd) evidence.push('JSON-LD article');
 
     const hasFallbackArticleShape = hasArticleElement && hasPaperWords && (authors.length || hasAcademicDate);
-    const hasReliablePaperIdentity = Boolean(doi || hasCitationTitle || isScholarlyJsonLd);
+    // DOI paths survive redirects and challenges. Require evidence in the document too.
+    const supportedDoi = doi && (authors.length || hasPaperWords || isArticleJsonLd ||
+      getFirstMeta('citation_doi', 'prism.doi', 'article:doi', 'citation_journal_title', 'citation_publication_date', 'citation_abstract'));
     const likelyPaper = Boolean(
-      !isKnownNonPaperHost &&
-      title &&
-      (hasReliablePaperIdentity || hasFallbackArticleShape) &&
+      (supportedDoi || hasCitationTitle || isScholarlyJsonLd || hasFallbackArticleShape) &&
       (!pathLooksLikeList || doi || isScholarlyJsonLd || hasCitationTitle)
     );
 
@@ -494,7 +523,7 @@
       records.unshift(record);
     } else {
       record.key = paper.doi ? `doi:${paper.doi}` : record.key;
-      record.title = record.title || paper.title;
+      if (isPlaceholderTitle(record.title)) record.title = paper.title;
       record.authors = mergeAuthors(record.authors, paper.authors);
       record.receivedDate = record.receivedDate || paper.receivedDate;
       record.acceptedDate = record.acceptedDate || paper.acceptedDate;
