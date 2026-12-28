@@ -195,10 +195,11 @@ test('organization and place pages combine structured and legacy data without cr
     {name:'Another Author',affiliations:['River University, London, UK']}]};
   const records = [first,other];
   const uni = api.affiliationView(records,'institution','river university');
-  assert.equal(uni.rows.length,2); assert.deepEqual(Array.from(uni.related),['London','United Kingdom']);
+  assert.equal(uni.rows.length,2); assert.deepEqual(Array.from(uni.related,p=>p.label),['London','United Kingdom']);
+  assert.deepEqual(Array.from(uni.related,p=>[p.kind, p.country]),[['city','GB'],['country','GB']]);
   assert.deepEqual(Array.from(uni.sites),['https://river.example/']);
   const city = api.affiliationView(records,'location','London');
-  assert.equal(city.rows.length,2); assert.deepEqual(Array.from(city.related),['River University','Ice Lab']);
+  assert.equal(city.rows.length,2); assert.deepEqual(Array.from(city.related,p=>p.label),['River University','Ice Lab']);
   assert.deepEqual(Array.from(city.sites),['https://city.example/']);
   assert.equal(api.affiliationView(records,'institution','River University','corresponding').rows.length,0);
   assert.equal(api.affiliationView(records,'location','London','corresponding').rows.length,1);

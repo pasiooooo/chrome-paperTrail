@@ -1,5 +1,6 @@
 # Changelog
 
+[0.7.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.7.0
 [0.6.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.6.0
 [0.5.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.5.0
 [0.4.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.4.0
@@ -13,6 +14,38 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.7.0] - 2026-12-28
+
+### English
+
+See how long a paper took to reach acceptance and revisit your reading history on two separate timelines.
+
+#### Improved
+
+- Recognized city and region abbreviations expand to full names. Cities, regions, countries and universities follow the interface language. Local aliases and labels from existing ROR icon lookups are used when available. Unmatched names stay in the original language.
+- The publication timeline shows days between stages and highlights **Received to accepted**. Sort by **Time to acceptance** in either direction. Same-day acceptance is zero. Incomplete or invalid intervals sort last. A general publication date stays separate from online and version-of-record dates.
+- The clock shows a numeric open count. Expand **Last opened** to see aligned local ISO times, newest first. Earlier records keep their actual count even if some timestamps are unavailable.
+- CSV adds **Received to accepted (days)** as the last column. Unknown durations are blank.
+
+#### Upgrade Notes
+
+Update **Paper Reading Tracker** in place and reload open tabs once. Records, saved links and preferences are retained. There are no new permissions or separate translation requests.
+
+### 简体中文
+
+发表时间线展示论文从收稿到接受用了多久，访问时间线展示你何时打开过这篇论文。
+
+#### 改进
+
+- 能识别的城市和地区缩写自动展开为全称。城市、地区、国家和大学名称跟随界面语言。优先使用本地对照，复用已有 ROR 校徽查询返回的校名，缺少可靠译名时保留原文。
+- 发表时间线标出各阶段间隔，突出**收稿到接受**的总天数，支持升序和降序排列。当天接受记为 0 天，日期不全或无效时排在最后。已有在线发表或正式版本日期时，常规发布日期单独展示。
+- 时钟旁只显示打开次数的数字。展开“最近打开”后，所有已知时刻按本地 ISO 格式从新到旧对齐。旧记录即使缺少部分时间戳，也保留实际次数。
+- CSV 末尾新增“收稿到接受天数”，未知时留空。
+
+#### 升级说明
+
+原位更新 **Paper Reading Tracker**，刷新已打开的标签页一次。保留记录、链接和偏好，不新增权限，也不单独请求翻译。
 
 ## [0.6.0] - 2026-12-28
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Reading Tracker
 // @namespace    local.paper-reading-tracker
-// @version      0.6.0
+// @version      0.7.0
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
@@ -467,21 +467,120 @@
   }
 
   const university = /\b(?:university|universit[éeä]t?|universidad|universidade|universiteit|polytechnic|academy of sciences|institute of technology)\b|大学|科学院/i;
-  const localPlace = /^(?:university|college) (?:park|station|city|place)$/i;
+  const localPlace = /^(?:(?:university|college) (?:park|station|city|place)|state college|大学帕克|大学公园|大学城|州学院市)$/i;
   const usState = /^(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$/;
+  // UI aliases are separate from the original byline, URLs and export data.
+  // A postal abbreviation is a region only within the right address context.
+  function nameIndex(lines) {
+    const index = new Map();
+    for (const line of lines.trim().split(/\s*;\s*|\n\s*/)) {
+      const [en, zh, ...aliases] = line.trim().split('|');
+      if (!en || !zh) continue;
+      const pair = { en, zh };
+      for (const name of [en, zh, ...aliases]) index.set(venueKey(name).replace(/\./g, ''), pair);
+    }
+    return index;
+  }
+
+  const states = nameIndex(`
+    Alabama|阿拉巴马州|AL;Alaska|阿拉斯加州|AK;Arizona|亚利桑那州|AZ;Arkansas|阿肯色州|AR
+    California|加利福尼亚州|CA|加州;Colorado|科罗拉多州|CO;Connecticut|康涅狄格州|CT;Delaware|特拉华州|DE
+    District of Columbia|哥伦比亚特区|DC;Florida|佛罗里达州|FL;Georgia|佐治亚州|GA;Hawaii|夏威夷州|HI
+    Idaho|爱达荷州|ID;Illinois|伊利诺伊州|IL;Indiana|印第安纳州|IN;Iowa|艾奥瓦州|IA|爱荷华州
+    Kansas|堪萨斯州|KS;Kentucky|肯塔基州|KY;Louisiana|路易斯安那州|LA;Maine|缅因州|ME
+    Maryland|马里兰州|MD;Massachusetts|马萨诸塞州|MA|麻省;Michigan|密歇根州|MI;Minnesota|明尼苏达州|MN
+    Mississippi|密西西比州|MS;Missouri|密苏里州|MO;Montana|蒙大拿州|MT;Nebraska|内布拉斯加州|NE
+    Nevada|内华达州|NV;New Hampshire|新罕布什尔州|NH;New Jersey|新泽西州|NJ;New Mexico|新墨西哥州|NM
+    New York State|纽约州|NY|New York;North Carolina|北卡罗来纳州|NC;North Dakota|北达科他州|ND;Ohio|俄亥俄州|OH
+    Oklahoma|俄克拉何马州|OK;Oregon|俄勒冈州|OR;Pennsylvania|宾夕法尼亚州|PA|宾州;Rhode Island|罗得岛州|RI
+    South Carolina|南卡罗来纳州|SC;South Dakota|南达科他州|SD;Tennessee|田纳西州|TN;Texas|得克萨斯州|TX|德克萨斯州|德州
+    Utah|犹他州|UT;Vermont|佛蒙特州|VT;Virginia|弗吉尼亚州|VA;Washington State|华盛顿州|WA|Washington
+    West Virginia|西弗吉尼亚州|WV;Wisconsin|威斯康星州|WI;Wyoming|怀俄明州|WY`);
+  const cities = nameIndex(`
+    University Park|大学帕克|大学公园;State College|州学院市;Pittsburgh|匹兹堡;Philadelphia|费城;New York City|纽约市|NYC|New York|纽约
+    Los Angeles|洛杉矶|LA;San Francisco|旧金山|SF|San Fran;San Diego|圣迭戈;Washington, DC|华盛顿特区|Washington DC
+    Seattle|西雅图;Boston|波士顿;Cambridge|剑桥;Berkeley|伯克利;Stanford|斯坦福;Pasadena|帕萨迪纳;Denver|丹佛;Boulder|博尔德
+    Chicago|芝加哥;Houston|休斯敦|休斯顿;Austin|奥斯汀;Dallas|达拉斯;Golden|戈尔登;Ann Arbor|安娜堡;Baltimore|巴尔的摩
+    Ithaca|伊萨卡;Princeton|普林斯顿;Atlanta|亚特兰大;Columbus|哥伦布;Minneapolis|明尼阿波利斯;Madison|麦迪逊;College Station|大学城
+    Athens|雅典;Tbilisi|第比利斯;New Orleans|新奥尔良;Baton Rouge|巴吞鲁日;Washington|华盛顿;Victoria|维多利亚
+    Toronto|多伦多;Vancouver|温哥华;Ottawa|渥太华;Montreal|蒙特利尔|Montréal;Edmonton|埃德蒙顿;Calgary|卡尔加里;Waterloo|滑铁卢
+    London|伦敦|LDN;Oxford|牛津;Manchester|曼彻斯特;Birmingham|伯明翰;Sheffield|谢菲尔德;Edinburgh|爱丁堡;Glasgow|格拉斯哥;Leeds|利兹;Bristol|布里斯托尔
+    Paris|巴黎;Grenoble|格勒诺布尔;Berlin|柏林;Munich|慕尼黑|München;Zurich|苏黎世|Zürich;Lausanne|洛桑;Vienna|维也纳|Wien;Delft|代尔夫特;Amsterdam|阿姆斯特丹;Stockholm|斯德哥尔摩;Oslo|奥斯陆;Madrid|马德里;Barcelona|巴塞罗那;Rome|罗马|Roma;Milan|米兰|Milano
+    Sydney|悉尼;Melbourne|墨尔本;Perth|珀斯;Canberra|堪培拉;Brisbane|布里斯班;Adelaide|阿德莱德;Auckland|奥克兰
+    Singapore|新加坡;Tokyo|东京;Kyoto|京都;Osaka|大阪;Seoul|首尔;Daejeon|大田;New Delhi|新德里;Mumbai|孟买;Bengaluru|班加罗尔|Bangalore
+    Beijing|北京|BJ|Peking;Shanghai|上海|SH;Tianjin|天津|TJ;Chongqing|重庆|CQ;Guangzhou|广州|GZ;Shenzhen|深圳|SZ;Hong Kong|香港|HK;Macao|澳门|Macau;Taipei|台北
+    Nanjing|南京;Wuhan|武汉;Chengdu|成都;Xi'an|西安|Xian|Xi’an;Hangzhou|杭州;Jinan|济南;Qingdao|青岛;Xuzhou|徐州;Hefei|合肥;Changsha|长沙;Zhengzhou|郑州;Dalian|大连;Shenyang|沈阳
+    Harbin|哈尔滨;Changchun|长春;Taiyuan|太原;Shijiazhuang|石家庄;Kunming|昆明;Guiyang|贵阳;Lanzhou|兰州;Urumqi|乌鲁木齐|Ürümqi;Nanchang|南昌;Fuzhou|福州;Xiamen|厦门;Suzhou|苏州;Ningbo|宁波;Wuxi|无锡;Nanning|南宁;Haikou|海口;Qinhuangdao|秦皇岛;Jiaozuo|焦作;Huainan|淮南;Tangshan|唐山`);
+  const schools = nameIndex(`
+    Pennsylvania State University|宾夕法尼亚州立大学|Penn State|Penn State University|宾州州立大学;University of Pennsylvania|宾夕法尼亚大学|宾大
+    Massachusetts Institute of Technology|麻省理工学院|MIT;California Institute of Technology|加州理工学院|Caltech;Stanford University|斯坦福大学;Harvard University|哈佛大学;Princeton University|普林斯顿大学;Cornell University|康奈尔大学
+    University of California, Berkeley|加利福尼亚大学伯克利分校|UC Berkeley|加州大学伯克利分校;University of California, Los Angeles|加利福尼亚大学洛杉矶分校|UCLA|加州大学洛杉矶分校
+    Columbia University|哥伦比亚大学;Yale University|耶鲁大学;University of Michigan|密歇根大学;University of Washington|华盛顿大学;Colorado School of Mines|科罗拉多矿业学院;University of Pittsburgh|匹兹堡大学;University of Texas at Austin|得克萨斯大学奥斯汀分校
+    University of Toronto|多伦多大学;University of British Columbia|英属哥伦比亚大学;University of Alberta|阿尔伯塔大学;McGill University|麦吉尔大学
+    University of Cambridge|剑桥大学|Cambridge University;University of Oxford|牛津大学|Oxford University;Imperial College London|伦敦帝国理工学院|帝国理工学院;University College London|伦敦大学学院;University of Manchester|曼彻斯特大学;University of Edinburgh|爱丁堡大学
+    ETH Zurich|苏黎世联邦理工学院|ETH Zürich|Swiss Federal Institute of Technology Zurich;Delft University of Technology|代尔夫特理工大学|TU Delft;Technical University of Munich|慕尼黑工业大学
+    University of Sydney|悉尼大学;University of Melbourne|墨尔本大学;University of New South Wales|新南威尔士大学|UNSW Sydney;Monash University|蒙纳士大学|莫纳什大学;University of Queensland|昆士兰大学;Curtin University|科廷大学;University of Western Australia|西澳大学;Australian National University|澳大利亚国立大学
+    National University of Singapore|新加坡国立大学;Nanyang Technological University|南洋理工大学;University of Tokyo|东京大学;Kyoto University|京都大学;Seoul National University|首尔大学
+    Tsinghua University|清华大学;Peking University|北京大学;Zhejiang University|浙江大学;Shanghai Jiao Tong University|上海交通大学|Shanghai Jiaotong University;Fudan University|复旦大学;Tongji University|同济大学;Nanjing University|南京大学;University of Science and Technology of China|中国科学技术大学
+    Wuhan University|武汉大学;Huazhong University of Science and Technology|华中科技大学;China University of Geosciences|中国地质大学;China University of Mining and Technology|中国矿业大学|China University of Mining & Technology;China University of Petroleum|中国石油大学;University of Chinese Academy of Sciences|中国科学院大学;Chinese Academy of Sciences|中国科学院
+    Central South University|中南大学;Sichuan University|四川大学;Chongqing University|重庆大学;Shandong University|山东大学;Tianjin University|天津大学;Hohai University|河海大学;Dalian University of Technology|大连理工大学;Harbin Institute of Technology|哈尔滨工业大学;Xi'an Jiaotong University|西安交通大学;Southwest Jiaotong University|西南交通大学;Sun Yat-sen University|中山大学;South China University of Technology|华南理工大学;Jilin University|吉林大学;Northeastern University|东北大学;South China Normal University|华南师范大学
+    University of Hong Kong|香港大学;Hong Kong Polytechnic University|香港理工大学;Hong Kong University of Science and Technology|香港科技大学;Chinese University of Hong Kong|香港中文大学;National Taiwan University|台湾大学`);
+  const nationalSchools = new Map([
+    ['US', nameIndex('University of Georgia|佐治亚大学|乔治亚大学')],
+    ['GE', nameIndex('University of Georgia|格鲁吉亚大学')],
+  ]);
+  const schoolKey = (name) => venueKey(name).replace(/^the /, '').replace(/\./g, '');
+  function schoolNames(name, country) {
+    const key = schoolKey(name);
+    if (country && country !== 'US' && key === 'mit') return;
+    return nationalSchools.get(country)?.get(key) || schools.get(key);
+  }
+  const cityKey = (name) => venueKey(name).replace(/\./g, '').replace(/([\p{Script=Han}])市$/u, '$1');
+  const regionLabels = new Intl.DisplayNames('zh-CN', {type:'region'});
+  const canada = nameIndex(`Ontario|安大略省|ON;British Columbia|不列颠哥伦比亚省|BC;Quebec|魁北克省|Québec|QC;Alberta|阿尔伯塔省|AB;Manitoba|曼尼托巴省|MB;Saskatchewan|萨斯喀彻温省|SK;Nova Scotia|新斯科舍省|NS
+    New Brunswick|新不伦瑞克省|NB;Newfoundland and Labrador|纽芬兰与拉布拉多省|NL;Prince Edward Island|爱德华王子岛省|PE;Northwest Territories|西北地区|NT;Nunavut|努纳武特地区|NU;Yukon|育空地区|YT`);
+  const australia = nameIndex(`New South Wales|新南威尔士州|NSW;Queensland|昆士兰州|QLD;Victoria|维多利亚州|VIC;Western Australia|西澳大利亚州|WA;South Australia|南澳大利亚州|SA;Tasmania|塔斯马尼亚州|TAS;Australian Capital Territory|澳大利亚首都领地|ACT;Northern Territory|北领地|NT`);
+  const regions = new Map([['US', states], ['CA', canada], ['AU', australia]]);
+  const shortCities = new Map([['US', ['nyc','la','sf']], ['CN', ['bj','sh','tj','cq','gz','sz','hk']], ['GB', ['ldn']]]);
+  const unitCountry = (unit) => unit?.locations?.find((p) => p.kind === 'country')?.code || '';
+  function areaNames(name, kind, country) {
+    const key = cityKey(name);
+    const region = country ? regions.get(country)?.get(key) : states.get(key) || canada.get(key) || australia.get(key);
+    if (kind === 'region') return region;
+    const city = cities.get(venueKey(name)) || cities.get(key);
+    if (country && city && /^[a-z]{2,3}$/.test(key) && !shortCities.get(country)?.includes(key)) return region;
+    return city || region;
+  }
+
+  function displayName(type, label, locale, { kind, country, labels } = {}) {
+    if (type === 'institution') {
+      return schoolNames(label, country)?.[locale] || labels?.[locale] || label;
+    }
+    if (type !== 'location') return label;
+    const nation = kind === 'country' || !kind ? countryInfo(label) : null;
+    if (nation && (kind === 'country' || nation.name === label)) return locale === 'zh' ? regionLabels.of(nation.code) : nation.name;
+    const area = areaNames(label, kind, country);
+    if (area) return area[locale];
+    return nation ? (locale === 'zh' ? regionLabels.of(nation.code) : nation.name) : label;
+  }
+
   function affiliationParts(raw) {
     const pieces = singleAddress(raw).split(/\s*[,，;；]\s*/).filter(Boolean);
-    let parent = -1, lastUnit = -1;
+    let parent = -1;
+    let lastUnit = -1;
     pieces.forEach((part, i) => {
-      if (localPlace.test(part) || !unitPattern.test(part) && !university.test(part)) return;
+      const school = university.test(part) || schools.has(schoolKey(part));
+      if (localPlace.test(part) || (!unitPattern.test(part) && !school)) return;
       lastUnit = i;
-      if (university.test(part)) parent = i;
+      if (school) parent = i;
     });
     if (lastUnit < 0) lastUnit = pieces.length >= 3 && countryInfo(pieces.at(-1)) ? 0 : pieces.length - 1;
     if (parent < 0) parent = lastUnit;
     const orgs = pieces.slice(0, lastUnit + 1);
-    const name = orgs[parent] || raw;
-    const description = unique(orgs.filter((part) => venueKey(part) !== venueKey(name))).join(', ');
+    let name = orgs[parent] || raw;
+    const campus = `${name}, ${pieces[lastUnit + 1]}`;
+    if (parent === lastUnit && pieces[lastUnit + 1] && schools.has(schoolKey(campus))) { name = campus; lastUnit++; }
+    const description = unique(orgs.filter((part, i) => i !== parent && venueKey(part) !== venueKey(name))).join(', ');
     return { name, description, address: pieces.slice(lastUnit + 1) };
   }
 
@@ -492,7 +591,8 @@
     const parts = affiliationParts(raw);
     const parent = resolveNode(values(source?.parentOrganization)[0], items);
     const explicit = cleanText(source?.raw && source.name);
-    const name = labelOf(parent) || (explicit && !/[,，]/.test(explicit) && !university.test(parts.name) ? explicit : parts.name);
+    const knownParent = university.test(parts.name) || schools.has(schoolKey(parts.name));
+    const name = labelOf(parent) || (explicit && !/[,，]/.test(explicit) && !knownParent ? explicit : parts.name);
     if (!name || name.length > 500) return null;
     const description = cleanText(source?.description && source.raw ? source.description :
       parent ? [parts.description, parts.name].filter(Boolean).join(', ') : parts.description);
@@ -515,9 +615,13 @@
     const last = places.find((p) => p.kind === 'country') || places.at(-1);
     const country = last && (last.kind === 'country' || (!last.kind && !(postal && usState.test(last.name)))) ? countryInfo(last.name) : null;
     const areas = places.filter((p) => !country || p !== last);
-    const region = areas.find((p) => p.kind === 'region' || (country?.code === 'US' && usState.test(p.name)));
+    // Prefer a trailing state/province over its city, but respect explicit locality fields.
+    const tail = areas.at(-1);
+    const trailingRegion = tail && tail.kind !== 'city' && regions.get(country?.code)?.has(cityKey(tail.name)) &&
+      (areas.length > 1 || !cities.has(cityKey(tail.name)) || Boolean(postal));
+    const region = areas.find((p) => p.kind === 'region') || (trailingRegion ? tail : null);
     const city = areas.find((p) => p.kind === 'city') || areas.find((p) => p !== region);
-    const area = (country?.code === 'US' && region) || city || region;
+    const area = (regions.has(country?.code) && region) || city || region;
     const locations = [];
     if (area) locations.push({ ...area, kind: area === region ? 'region' : 'city' });
     if (country) locations.push({ ...country, kind: 'country', url: last.url });
@@ -528,7 +632,8 @@
     return { raw, name, description, locality, postal, url, locations, ...(logo && { logo }) };
   }
 
-  const institutionKey = (s) => venueKey(s).replace(/^the /, '').replace(/[.，,]/g, '');
+  const institutionKey = (name, country) => schoolKey(schoolNames(name, country)?.en || name).replace(/[，,]/g, '');
+  const unitKey = (unit) => `${institutionKey(unit.name, unitCountry(unit))}|${unitCountry(unit)}`;
   function affiliationEntries(value) {
     if (typeof value !== 'string') return [value];
     const parts = value.split(/\s*[;；]\s*/).filter(Boolean);
@@ -540,7 +645,7 @@
     for (const value of values(input).flatMap(affiliationEntries)) {
       const unit = normalizeAffiliation(value, items);
       if (!unit) continue;
-      const key = institutionKey(unit.name);
+      const key = unitKey(unit);
       const old = entries.get(key);
       if (old) {
         old.url ||= unit.url;
@@ -549,7 +654,7 @@
         old.locality ||= unit.locality;
         old.postal ||= unit.postal;
         for (const loc of unit.locations) {
-          const prior = old.locations.find((p) => venueKey(p.name) === venueKey(loc.name));
+          const prior = old.locations.find((p) => p.kind === loc.kind && venueKey(placeLabel(p, old)) === venueKey(placeLabel(loc, unit)));
           if (prior) prior.url ||= loc.url;
           else old.locations.push(loc);
         }
@@ -564,10 +669,22 @@
     return uniqueAffiliations([...details, ...values(author.affiliations).filter((raw) => !originals.has(venueKey(raw)))]);
   }
 
-  function affiliationView(rows, type, label, role = 'all') {
-    const alias = type === 'location' && !usState.test(label) ? countryInfo(label) : null;
-    const wanted = type === 'institution' ? institutionKey(label) : venueKey(alias?.name || label);
-    const units = new Map();
+  function placeLabel(place, unit) {
+    if (place.kind === 'country') return place.name;
+    return areaNames(place.name, place.kind, unitCountry(unit))?.en || place.name;
+  }
+
+  // Keep country and kind through navigation: Georgia can be a country or a US state.
+  function affiliationTarget(unit, place) {
+    return { label: place ? placeLabel(place, unit) : unit.name, unit, kind: place?.kind || 'institution', country: unitCountry(unit) };
+  }
+
+  function affiliationView(rows, type, label, role = 'all', { kind, country } = {}) {
+    const nation = type === 'location' && (!kind || kind === 'country') ? countryInfo(label) : null;
+    const area = type === 'location' && kind !== 'country' ? areaNames(label, kind, country) : null;
+    const isCountry = nation && (kind === 'country' || nation.name === label || !area);
+    const wanted = type === 'institution' ? institutionKey(label, country) : venueKey(isCountry ? nation.name : area?.en || label);
+    let matchedUnit;
     const related = new Map();
     const sites = new Set();
     const matches = [];
@@ -577,17 +694,24 @@
       displayAuthors(row).forEach((author, i) => {
         if (!hasRole(author, i, role)) return;
         for (const unit of authorUnits(author)) {
-          const entity = type === 'institution' ? unit : unit.locations.find((place) => venueKey(place.name) === wanted);
-          if (!entity || (type === 'institution' ? institutionKey(entity.name) : venueKey(entity.name)) !== wanted) continue;
-          if (!units.has(unit.name)) units.set(unit.name, unit);
+          if (country && unitCountry(unit) !== country) continue;
+          const entity = type === 'institution' ? unit : unit.locations.find((place) =>
+            (!kind || kind === place.kind) && Boolean(isCountry) === (place.kind === 'country') && venueKey(placeLabel(place, unit)) === wanted);
+          if (!entity || (type === 'institution' && institutionKey(entity.name, unitCountry(unit)) !== wanted)) continue;
+          matchedUnit ||= unit;
           included = true;
           if (entity.url) sites.add(entity.url);
-          for (const peer of other === 'location' ? unit.locations : [unit]) related.set(venueKey(peer.name), peer.name);
+          for (const peer of other === 'location' ? unit.locations : [null]) {
+            const target = affiliationTarget(unit, peer);
+            const key = other === 'institution' ? institutionKey(target.label, target.country) : venueKey(target.label);
+            const id = `${target.kind}:${target.country}:${key}`;
+            if (!related.has(id)) related.set(id, target);
+          }
         }
       });
       if (included) matches.push(row);
     }
-    return { rows: matches, sites: [...sites], related: [...related.values()], other, units };
+    return { rows: matches, sites: [...sites], related: [...related.values()], other, unit: matchedUnit };
   }
 
   function localLogo(src) {
@@ -1763,6 +1887,8 @@
       preferenceError: 'Could not save the setting.',
       csv: 'Export CSV', json: 'Export JSON', clear: 'Clear history', delete: 'Delete paper', back: 'All papers',
       sort: 'Sort by', group: 'Group by', none: 'None', recent: 'Last opened', count: 'Open count',
+      processing: 'Time to acceptance', duration: 'Received to accepted', timeline: 'Publication timeline',
+      days: (n) => n === 1 ? '1 day' : `${n} days`, earlier: 'Earlier', knownVisits: (n) => n === 1 ? '1 timestamp available' : `${n} timestamps available`,
       journal: 'Journal', year: 'Publication year', publisher: 'Publisher', author: 'Author',
       current: 'Current paper', role: 'Role', allRoles: 'All roles', first: 'First', corresponding: 'Corresponding',
       previous: 'Back', website: 'Website', noSaved: 'No papers left in this view.',
@@ -1770,7 +1896,7 @@
       asc: 'Ascending', desc: 'Descending', unknown: 'Unspecified', more: 'Show more',
       confirmClear: 'Delete all papers and their author details? This cannot be undone.', confirmDelete: 'Delete this paper from your history?',
       empty: 'No papers yet. Open an article page to save it here.', untitled: 'Untitled paper', noAuthors: 'Authors unavailable',
-      received: 'Received: ', accepted: 'Accepted: ', published: 'Published: ', firstOpened: 'First opened: ', lastOpened: 'Last opened: ',
+      received: 'Received', accepted: 'Accepted', published: 'Published', firstOpened: 'First opened', lastOpened: 'Last opened',
       visits: (n) => n === 1 ? 'Opened once' : `Opened ${n} times`, paperCount: (n) => n === 1 ? '1 paper' : `${n} papers`,
       saved: 'Saved: ', languageError: 'Could not save your language preference.', storageError: 'Could not update history. Check storage and retry.',
       aliases: 'Also listed as', affiliations: 'Affiliations', roles: 'Position', subjects: 'Research topics',
@@ -1778,8 +1904,8 @@
       emails: 'Email', links: 'Links', sources: 'Profile sources',
       profileMatched: 'Author matched: ', profileUpdated: 'Author updated: ',
       noProfile: 'No unique identifier. Only this byline is shown; names alone are not matched.',
-      revised: 'Revised: ', availableOnline: 'Available online: ', versionOfRecord: 'Version of record: ',
-      columns: ['Title', 'Authors', 'Received', 'Accepted', 'Published', 'DOI or URL', 'First opened', 'Last opened', 'Opens', 'Journal', 'Publisher', 'Open times', 'Revised', 'Available online', 'Version of record', 'First authors', 'Corresponding authors'],
+      revised: 'Revised', availableOnline: 'Available online', versionOfRecord: 'Version of record',
+      columns: ['Title', 'Authors', 'Received', 'Accepted', 'Published', 'DOI or URL', 'First opened', 'Last opened', 'Opens', 'Journal', 'Publisher', 'Open times', 'Revised', 'Available online', 'Version of record', 'First authors', 'Corresponding authors', 'Received to accepted (days)'],
     },
     zh: {
       open: '查看已记录论文', heading: '已记录论文', close: '关闭', language: '语言', auto: '跟随浏览器',
@@ -1787,6 +1913,8 @@
       preferenceError: '设置保存失败。',
       csv: '导出 CSV', json: '导出 JSON', clear: '清空记录', delete: '删除论文', back: '全部论文',
       sort: '排序', group: '分组', none: '不分组', recent: '打开时间', count: '打开次数',
+      processing: '收稿到接受', duration: '收稿到接受', timeline: '发表时间线',
+      days: (n) => `${n} 天`, earlier: '较早打开', knownVisits: (n) => `仅保存了 ${n} 个时间点`,
       journal: '期刊', year: '发布年份', publisher: '出版社', author: '作者',
       current: '当前论文', role: '署名', allRoles: '全部角色', first: '第一作者', corresponding: '通讯作者',
       previous: '返回', website: '网站', noSaved: '此页已没有记录。',
@@ -1794,7 +1922,7 @@
       asc: '升序', desc: '降序', unknown: '未提供', more: '显示更多',
       confirmClear: '确定清空全部论文和关联作者资料吗？此操作无法撤销。', confirmDelete: '确定从历史中删除这篇论文吗？',
       empty: '还没有记录。打开论文页面后，论文会自动出现在这里。', untitled: '无标题论文', noAuthors: '作者未识别',
-      received: '收稿：', accepted: '接受：', published: '发布：', firstOpened: '首次打开：', lastOpened: '最近打开：',
+      received: '收稿', accepted: '接受', published: '发布', firstOpened: '首次打开', lastOpened: '最近打开',
       visits: (n) => `打开 ${n} 次`, paperCount: (n) => `${n} 篇论文`,
       saved: '已记录：', languageError: '无法保存语言偏好。', storageError: '无法更新历史记录，请检查存储后重试。',
       aliases: '其他署名', affiliations: '单位', roles: '职务', subjects: '研究方向',
@@ -1802,8 +1930,8 @@
       emails: '邮箱', links: '相关链接', sources: '资料来源',
       profileMatched: '已匹配作者：', profileUpdated: '已更新作者资料：',
       noProfile: '暂无唯一标识，仅显示本次署名，不按姓名合并。',
-      revised: '修回：', availableOnline: '在线发表：', versionOfRecord: '正式版本：',
-      columns: ['标题', '作者', '收到稿件日期', '接受日期', '发布日期', 'DOI或网页链接', '首次打开', '最近打开', '打开次数', '期刊', '出版社', '打开时间记录', '修回日期', '在线发表日期', '正式版本日期', '第一作者', '通讯作者'],
+      revised: '修回', availableOnline: '在线发表', versionOfRecord: '正式版本',
+      columns: ['标题', '作者', '收到稿件日期', '接受日期', '发布日期', 'DOI或网页链接', '首次打开', '最近打开', '打开次数', '期刊', '出版社', '打开时间记录', '修回日期', '在线发表日期', '正式版本日期', '第一作者', '通讯作者', '收稿到接受天数'],
     },
   };
   function resolveLanguage(choice, locale = globalThis.navigator?.language || globalThis.navigator?.languages?.[0]) {
@@ -1845,25 +1973,31 @@
 
   // Query only an institutional name, never an address, paper URL, or byline.
   function lookupName(unit) {
-    const name = cleanText(unit?.name);
+    const name = schoolNames(unit?.name, unitCountry(unit))?.en || cleanText(unit?.name);
     if (name.length < 3 || name.length > 120 || !/^[\p{L}\p{M} .’'&()\-]+$/u.test(name) || /(?:www\.|\.edu\b|\.com\b|https?|\b(?:department|faculty|division|street|road)\b|邮编|学院路)/i.test(name)) return '';
     return university.test(name) || /\b(?:college|universidad|hochschule)\b|学院/i.test(name) ? name : '';
   }
 
-  function institutionDomain(payload, name, country) {
-    const matches = new Set();
+  function institutionDomain(payload, name, country, labels = {}) {
+    const matches = [];
     for (const item of values(payload?.items)) {
       if (item.status !== 'active' || !item.types?.includes('education')) continue;
-      if (!item.names?.some((n) => !n.types?.includes('acronym') && institutionKey(n.value) === institutionKey(name))) continue;
+      if (!item.names?.some((n) => !n.types?.includes('acronym') && institutionKey(n.value, country) === institutionKey(name, country))) continue;
       if (country && !item.locations?.some((l) => l.geonames_details?.country_code === country)) continue;
       const site = item.links?.find((link) => link.type === 'website')?.value;
       if (!/^https?:\/\//i.test(site)) continue;
       try {
         const host = new URL(site).hostname;
-        if (/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/i.test(host)) matches.add(host);
+        if (/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/i.test(host)) matches.push([host, item]);
       } catch { /* Ignore malformed registry entries. */ }
     }
-    return matches.size === 1 ? [...matches][0] : '';
+    if (matches.length !== 1) return '';
+    const [[domain, entry]] = matches;
+    for (const lang of ['en','zh']) {
+      const label = entry.names.find((n) => n.lang === lang && n.types?.some((t) => t === 'label' || t === 'ror_display'));
+      if (label?.value && label.value.length <= 160) labels[lang] = cleanText(label.value);
+    }
+    return domain;
   }
 
   function logoRequest(url, responseType) {
@@ -1892,9 +2026,9 @@
     } catch { return []; }
   }
 
-  async function fetchCrest(name, country) {
+  async function fetchCrest(name, country, labels) {
     const data = await logoRequest(`https://api.ror.org/v2/organizations?query=${encodeURIComponent(name)}`, 'json');
-    const domain = institutionDomain(data, name, country);
+    const domain = institutionDomain(data, name, country, labels);
     if (!domain || !onlineLogos()) return '';
     const url = `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https%3A%2F%2F${domain}&size=32`;
     const bytes = new Uint8Array(await logoRequest(url, 'arraybuffer'));
@@ -1907,21 +2041,22 @@
   function institutionIcon(unit) {
     const name = lookupName(unit);
     if (!name || typeof GM_getValue !== 'function') return Promise.resolve('');
-    const country = unit.locations?.find((p) => p.kind === 'country')?.code || '';
-    const key = `${institutionKey(name)}|${country}`;
+    const country = unitCountry(unit);
+    const key = unitKey(unit);
     const hit = readCrests().find((entry) => entry.key === key);
     if (hit) return Promise.resolve(localLogo(hit.icon));
     if (!onlineLogos() || typeof GM_xmlhttpRequest !== 'function') return Promise.resolve('');
     if (crestRequests.has(key)) return crestRequests.get(key);
     const task = (async () => {
       let icon = '', ttl = 86400000;
+      const labels = {};
       try {
-        icon = await fetchCrest(name, country);
+        icon = await fetchCrest(name, country, labels);
         if (icon) ttl *= 90;
       } catch { ttl = 15 * 60000; }
       if (!onlineLogos() || crestRequests.get(key) !== task) return '';
       const recent = readCrests().filter((entry) => entry.key !== key).slice(0, 199);
-      try { GM_setValue(CREST_CACHE, [{key, icon, expires: Date.now() + ttl}, ...recent]); }
+      try { GM_setValue(CREST_CACHE, [{key, icon, labels, expires: Date.now() + ttl}, ...recent]); }
       catch { /* Storage pressure must not break the author view. */ }
       return icon;
     })().finally(() => { if (crestRequests.get(key) === task) crestRequests.delete(key); });
@@ -1969,6 +2104,7 @@
       record.versionOfRecordDate,
       ...['first', 'corresponding'].map((role) => displayAuthors(record)
         .filter((author, i) => hasRole(author, i, role)).map((author) => author.name).join('; ')),
+      processingDays(record),
     ]);
     const csv = '\uFEFF' + [header, ...rows].map((row) => row.map(csvEscape).join(',')).join('\r\n');
     downloadFile('paper-reading-records.csv', csv, 'text/csv;charset=utf-8');
@@ -1978,8 +2114,64 @@
     downloadFile('paper-reading-records.json', JSON.stringify(records, null, 2), 'application/json;charset=utf-8');
   }
 
+  function isoDate(value) {
+    const raw = cleanText(value);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return '';
+    const date = new Date(`${raw}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().startsWith(raw) ? raw : '';
+  }
+
+  function isoTime(value) {
+    if (typeof value !== 'string') return '';
+    // A date-only legacy entry has no known clock time or time zone.
+    if (value.length === 10) return isoDate(value);
+    if (!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)
+        || !isoDate(value.slice(0, 10))) return '';
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : '';
+  }
+
+  // Use local wall time in the panel. Keep the exact UTC instant in <time> and exports.
+  function localIsoTime(value) {
+    const iso = isoTime(value);
+    if (iso.length <= 10) return iso;
+    const date = new Date(iso);
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+  }
+
+  function dayDifference(start, end) {
+    const a = isoDate(start), b = isoDate(end);
+    if (!a || !b) return null;
+    const days = Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+    return Number.isFinite(days) && days >= 0 ? days : null;
+  }
+
+  function processingDays(row) {
+    return dayDifference(row.receivedDate, row.acceptedDate);
+  }
+
+  const milestoneFields = ['receivedDate', 'revisedDate', 'acceptedDate', 'availableOnlineDate', 'versionOfRecordDate'];
+
+  function timelineEntries(row) {
+    // A generic issue date may precede the version of record. Keep it independent.
+    const fields = milestoneFields.filter((field) => cleanText(row[field]));
+    if (row.publishedDate && !row.availableOnlineDate && !row.versionOfRecordDate) fields.push('publishedDate');
+    return fields.map((field, i) => ({
+      field, date: cleanText(row[field]),
+      gap: i ? dayDifference(row[fields[i - 1]], row[field]) : null,
+    }));
+  }
+
   function visitTimes(row) {
-    return row.openTimes || unique([row.firstSeenAt, row.lastSeenAt]);
+    return Array.isArray(row.openTimes) && row.openTimes.length ? row.openTimes : unique([row.firstSeenAt, row.lastSeenAt]);
+  }
+
+  function visitTimeline(row) {
+    const known = Array.isArray(row.openTimes) ? row.openTimes.map(isoTime).filter(Boolean) : [];
+    for (const stamp of [row.firstSeenAt, row.lastSeenAt].map(isoTime)) {
+      if (stamp && !known.includes(stamp)) known.push(stamp);
+    }
+    return known.sort().reverse();
   }
 
   function paperHref(row) {
@@ -1992,7 +2184,13 @@
     const collator = new Intl.Collator(text === messages.zh ? 'zh-CN' : 'en', { numeric: true, sensitivity: 'base' });
     const time = (row) => Date.parse(row.lastSeenAt || row.firstSeenAt) || 0;
     const sign = direction === 'asc' ? 1 : -1;
+    const intervals = key === 'processing' ? new Map(rows.map((row) => [row, processingDays(row)])) : null;
     return rows.slice().sort((a, b) => {
+      if (intervals) {
+        const left = intervals.get(a), right = intervals.get(b);
+        if ((left === null) !== (right === null)) return left === null ? 1 : -1;
+        return sign * (left - right) || time(b) - time(a);
+      }
       if (key === 'journal' && !a.journal !== !b.journal) return a.journal ? -1 : 1;
       const diff = key === 'journal' ? collator.compare(a.journal || '', b.journal || '') :
         key === 'count' ? (a.visitCount || 1) - (b.visitCount || 1) : time(a) - time(b);
@@ -2083,7 +2281,6 @@
   }
 
   // Small local copy of the site icon from https://www.psu.edu/favicon.ico.
-  // No favicon service, tracking pixels, or third-party requests when viewing history.
   const pennStateIcon = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABwAAAAcBAMAAACAI8KnAAAAMFBMVEXt8fcgQX3+/v6Xr9AvT4exx+JSbp7////+/v4ILG5zirGIm7x0m8mysswAAAATN3VtAeAZAAAAEHRSTlP5/g3+/v7+WZn7/v7+CgD+q58uYAAAAXxJREFUeNotkEFIFGEYQN/8O4uhy9pshGUHp6WgLnvZRYRANoVUWGk86G1hbyVexEOEiHiSThEpkpAkmoJ4cK4q0kR0M9BOniaZgkWKj8amEdrc38N6fDze5RlBisLI1ee80D+nKCb2FuOts4Fr+T+79dGz12TpfKy11noxGnMmjGo2Pk1nANLH8zWTkR6/JGSQzPXqnAkH3x8WlfDk2H6DCajJIczlpRNAATS7nJdXbcAEkkMxUJYVUNC9FvO+wtPphl1Lkfj1j/63jVbjnHubDNLAQZK4NYcK/FY1F+r5YcADFH9dxm2fH+1QdlVpdjm5Grzi8FEx7ZBou+kf3vp69K1+cENFW2RtzFDHdObDSAUEVVotq6OXDWvuZU6l+mZOgaad9a4v8yBZ2wgtS78LIxWIIRH3Z2dI320Ju10PkZy9YVlRYaEpEDGEiNv/7Tveku96ICK5e6b+5KhARBCRQMY/fL7i50REAanCxMcHz0zvcg77xW1VKXnABcgDmgdy7PnHAAAAAElFTkSuQmCC';
 
   const platformArt = {
@@ -2205,6 +2402,56 @@
         .unit .venue-button { min-height: 23px; }
         .unit [data-venue="institution"] { font-weight: 650; color: var(--strong-link); font-size: 14px; }
         .unit-description, .unit-address { color: var(--muted); overflow-wrap: anywhere; }
+        .publication, .visit-log { font-size: 12px; line-height: 1.45; color: var(--muted); font-variant-numeric: tabular-nums; }
+        .publication { margin: 8px 0; }
+        .publication-head { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; justify-content: space-between; }
+        .duration { color: var(--strong-link); font-weight: 550; }
+        .duration strong { margin-inline-start: 6px; color: var(--ink); font-size: 15px; font-weight: 700; }
+        .timeline { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); list-style: none; padding: 0; margin: 6px 0 0; max-width: calc(148px * var(--steps)); }
+        .milestone { min-width: 0; position: relative; text-align: center; display: grid; grid-template-rows: 1fr 20px auto; }
+        .stage { align-self: end; text-wrap: balance; }
+        .rail { position: relative; display: flex; align-items: center; justify-content: center; }
+        .rail::before { content: ''; position: absolute; height: 1px; background: var(--scroll); width: 100%; right: 50%; }
+        .milestone:first-child .rail::before { width: 0; }
+        .rail::after, .visit-dot { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--scroll); box-shadow: 0 0 0 3px var(--surface); z-index: 1; }
+        .milestone[data-stage="received"] .rail::after, .milestone[data-stage="accepted"] .rail::after { background: var(--link); }
+        .milestone time { color: var(--ink); white-space: nowrap; }
+        .milestone[data-stage="accepted"] time { color: var(--strong-link); font-weight: 650; }
+        .timeline-gap { grid-row: 2 / 3; align-self: center; position: absolute; left: 0; transform: translateX(-50%); background: var(--surface); padding: 0 5px; white-space: nowrap; font-size: 11px; z-index: 2; }
+        .visit-log { margin-top: 6px; }
+        .visit-entry { display: grid; grid-template-columns: 12px 7em minmax(0, 1fr) auto 14px; gap: 0 6px; min-height: 28px; align-items: center; position: relative; }
+        .visit-entry time { color: var(--ink); justify-self: start; letter-spacing: .01em; }
+        .visit-dot { justify-self: center; }
+        .visit-summary .visit-dot { background: var(--link); }
+        .visit-log[open] .visit-entry::before { content: ''; position: absolute; left: 5.5px; top: 0; bottom: 0; width: 1px; background: var(--scroll); }
+        .visit-log[open] .visit-summary::before { top: 50%; }
+        .visit-log[open] .visit-entry:not(:has(+ .visit-entry))::before { bottom: 50%; }
+        .visit-summary { list-style: none; color: var(--muted); }
+        .visit-summary::-webkit-details-marker { display: none; }
+        summary.visit-summary:hover, summary.visit-summary:hover time { color: var(--active); }
+        .visit-count { display: inline-flex; align-items: center; justify-content: end; gap: 5px; font-size: 16px; font-weight: 700; color: var(--strong-link); min-width: 34px; }
+        .visit-count svg { width: 15px; height: 15px; color: var(--muted); }
+        .visit-toggle { width: 14px; height: 14px; display: grid; place-items: center; }
+        .visit-toggle::after { content: ''; width: 6px; height: 6px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+        details[open] .visit-toggle::after { transform: translateY(2px) rotate(225deg); }
+        .visit-note { padding-left: 18px; margin-top: 3px; }
+        @media (max-width: 590px) {
+          .timeline { grid-auto-flow: row; grid-template-columns: 12px minmax(0, 1fr) max-content max-content; column-gap: 6px; max-width: none; }
+          .milestone { grid-column: 1 / -1; grid-template-columns: subgrid; grid-template-rows: auto; min-height: 28px; text-align: left; align-items: center; }
+          .stage { align-self: center; grid-column: 2; }
+          .milestone time { grid-column: 3; }
+          .rail { grid-column: 1; grid-row: 1; align-self: stretch; }
+          .milestone .rail::before, .milestone:first-child .rail::before { width: 1px; height: auto; left: 5.5px; top: 0; bottom: 0; }
+          .milestone:first-child .rail::before { top: 50%; }
+          .milestone:last-child .rail::before { bottom: 50%; }
+          .timeline-gap { position: static; grid-column: 4; grid-row: 1; justify-self: end; transform: none; padding: 0; }
+          .visit-entry { grid-template-columns: 12px minmax(0, 1fr) auto 14px; padding-block: 3px; }
+          .visit-entry time { grid-column: 2; grid-row: 1; }
+          .visit-label { grid-column: 2; grid-row: 2; font-size: 11px; }
+          .visit-dot { grid-column: 1; grid-row: 1 / 3; }
+          .visit-count { grid-column: 3; grid-row: 1 / 3; }
+          .visit-toggle { grid-column: 4; grid-row: 1 / 3; }
+        }
         .unit-address .venue-button { font-weight: 450; color: var(--muted); text-decoration: underline dotted var(--scroll); }
         .unit-address .venue-button:hover, .unit [data-venue]:hover { color: var(--active); text-decoration: underline; }
         .unit-crest, .country-flag { display: inline-block; margin-right: 5px; vertical-align: -3px; pointer-events: none; }
@@ -2245,7 +2492,7 @@
           <button type="button" class="close"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M4 4l10 10M14 4 4 14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
         </div>
         <div class="browse-controls">
-          <label><span data-label="sort"></span><select class="sort"><option value="recent" data-label="recent"></option><option value="count" data-label="count"></option><option value="journal" data-label="journal"></option></select></label>
+          <label><span data-label="sort"></span><select class="sort"><option value="recent" data-label="recent"></option><option value="count" data-label="count"></option><option value="processing" data-label="processing"></option><option value="journal" data-label="journal"></option></select></label>
           <select class="direction"><option value="desc" data-label="desc"></option><option value="asc" data-label="asc"></option></select>
           <label><span data-label="group"></span><select class="group"><option value="none" data-label="none"></option><option value="year" data-label="year"></option><option value="journal" data-label="journal"></option><option value="publisher" data-label="publisher"></option><option value="author" data-label="author"></option></select></label>
           <label class="role-control"><span data-label="role"></span><select class="role-filter"><option value="all" data-label="allRoles"></option><option value="first" data-label="first"></option><option value="corresponding" data-label="corresponding"></option><option value="both" data-label="both"></option></select></label>
@@ -2262,11 +2509,26 @@
     document.body.appendChild(host);
 
     const button = shadow.querySelector('.button');
-    const decorate = (target, type, label, unit) => {
+    const decorate = (target, type, label, context) => {
+      const { unit, kind } = context;
+      const cachedSchool = () => {
+        if (!unit) return;
+        const key = unitKey(unit);
+        return readCrests().find((entry) => entry.key === key);
+      };
+      const cached = type === 'institution' && cachedSchool();
+      const showName = (labels) => {
+        const shown = displayName(type, label, text === messages.zh ? 'zh' : 'en', { ...context, labels });
+        if (target.lastChild?.nodeType === 3) target.lastChild.nodeValue = shown;
+        else target.append(shown);
+        if (shown !== label) target.title = label;
+        if (target.matches('button')) target.setAttribute('aria-label', `${text[type]}: ${shown}`);
+      };
+      showName(cached?.labels);
       if (type === 'institution') {
-        const bundled = /^(?:the )?(?:pennsylvania state university|penn state(?: university)?)$/i.test(label);
-        const src = bundled ? pennStateIcon : localLogo(unit?.logo);
-        if (!src && !lookupName(unit)) return;
+        const bundled = institutionKey(label) === institutionKey('Pennsylvania State University');
+        const src = bundled ? pennStateIcon : localLogo(unit?.logo) || localLogo(cached?.icon);
+        if (!src && (cached || !onlineLogos() || !lookupName(unit))) return;
         const crest = el('img', 'unit-crest');
         crest.alt = '';
         if (src) crest.src = src;
@@ -2275,14 +2537,16 @@
           Promise.resolve().then(async () => {
             if (!target.isConnected || panel.classList.contains('hidden')) return;
             const icon = await institutionIcon(unit);
-            if (!icon || !target.isConnected) return;
+            if (!target.isConnected) return;
+            showName(cachedSchool()?.labels);
+            if (!icon) { crest.remove(); return; }
             crest.src = icon;
             crest.style.visibility = '';
           });
         }
         target.prepend(crest);
       }
-      if (type !== 'location') return;
+      if (type !== 'location' || kind !== 'country') return;
       const country = countryInfo(label);
       if (country?.name !== label) return;
       const flag = el('span', 'country-flag');
@@ -2307,11 +2571,6 @@
     const trail = [];
     let detail = null;
     let limit = 80;
-    let formatter;
-    const formatTime = (value) => {
-      const date = new Date(value);
-      return Number.isFinite(date.getTime()) ? formatter.format(date) : text.unknown;
-    };
     const el = (tag, cls, content) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -2326,25 +2585,29 @@
       link.rel = 'noopener noreferrer';
       return link;
     };
-    const venueButton = (type, label, unit) => {
-      const button = el('button', 'venue-button', label);
+    const venueButton = (type, label, context = {}) => {
+      const button = el('button', 'venue-button');
       button.dataset.venue = type;
-      decorate(button, type, label, unit);
-      button.setAttribute('aria-label', `${text[type]}: ${label}`);
+      button.dataset.original = label;
+      if (context.kind) button.dataset.kind = context.kind;
+      if (context.country) button.dataset.country = context.country;
+      decorate(button, type, label, context);
       return button;
     };
-    function summaryButton(selector, label) {
-      return Array.from(list.querySelectorAll(selector)).find((button) => !button.closest('.record') && button.textContent === label);
+    const focusKey = ({ dataset }) => JSON.stringify([dataset.original, dataset.kind, dataset.country]);
+    function summaryButton(selector, key) {
+      return Array.from(list.querySelectorAll(selector)).find((button) => !button.closest('.record') && focusKey(button) === key);
     }
     const renderVenue = (rows, affiliation) => {
       const { type, label } = detail;
       const section = el('section', 'venue-summary');
-      section.append(el('div', 'meta', text[type]), el('h2', '', label));
-      decorate(section.querySelector('h2'), type, label, affiliation?.units.get(label));
+      const title = el('h2');
+      section.append(el('div', 'meta', text[type]), title);
+      decorate(title, type, label, { ...detail, unit: affiliation?.unit });
       if (affiliation?.related.length) {
         const line = el('div', 'meta unit-line');
         line.append(el('b', '', text[`${affiliation.other}s`]));
-        for (const name of affiliation.related) line.append(venueButton(affiliation.other, name));
+        for (const peer of affiliation.related) line.append(venueButton(affiliation.other, peer.label, peer));
         section.append(line);
       }
       const urls = affiliation?.sites || rows.map((row) => row[`${type}Url`]);
@@ -2356,6 +2619,74 @@
       }
       return section;
     };
+    const publicationTimeline = (row) => {
+      const entries = timelineEntries(row);
+      if (!entries.length) return null;
+      const section = el('section', 'publication');
+      section.setAttribute('aria-label', text.timeline);
+      const header = el('div', 'publication-head');
+      const duration = processingDays(row);
+      if (duration !== null) {
+        const total = el('span', 'duration', text.duration);
+        total.append(el('strong', '', text.days(duration)));
+        header.append(total);
+      }
+      if (row.publishedDate && (row.availableOnlineDate || row.versionOfRecordDate)) {
+        header.append(el('span', 'issue-date', `${text.published} ${row.publishedDate}`));
+      }
+      if (header.childElementCount) section.append(header);
+      if (entries.length === 1) {
+        const [{field, date}] = entries;
+        section.append(el('span', 'single-date', `${text[field.slice(0, -4)]} ${date}`));
+        return section;
+      }
+      const steps = el('ol', 'timeline');
+      steps.style.setProperty('--steps', String(entries.length));
+      for (const { field, date, gap } of entries) {
+        const stage = field.slice(0, -4);
+        const step = el('li', 'milestone');
+        step.dataset.stage = stage;
+        const rail = el('span', 'rail');
+        if (gap !== null) step.append(el('span', 'timeline-gap', `+${text.days(gap)}`));
+        const stamp = el('time', '', date);
+        if (isoDate(date) || /^\d{4}$/.test(date)) stamp.dateTime = date;
+        step.append(el('span', 'stage', text[stage]), rail, stamp);
+        steps.append(step);
+      }
+      section.append(steps);
+      return section;
+    };
+
+    const visitLog = (row) => {
+      const times = visitTimeline(row);
+      const count = Number(row.visitCount) || times.length || 1;
+      const expandable = times.length > 1;
+      const log = el(expandable ? 'details' : 'div', 'visit-log');
+      const entry = (value, label, first) => {
+        const line = el(first && expandable ? 'summary' : 'div', first ? 'visit-entry visit-summary' : 'visit-entry');
+        const stamp = el('time', '', localIsoTime(value) || text.unknown);
+        if (value) { stamp.dateTime = value; stamp.title = value; }
+        line.append(el('span', 'visit-dot'), el('span', 'visit-label', label), stamp);
+        return line;
+      };
+      const recent = entry(times[0], text.lastOpened, true);
+      const number = el('span', 'visit-count');
+      number.title = text.visits(count);
+      number.setAttribute('role', 'img');
+      number.setAttribute('aria-label', number.title);
+      number.innerHTML = '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8a7.6 7.6 0 1 1 1 6M2.5 3.8V8h4.2M10 6v4l3 2"/></svg>';
+      number.append(String(count));
+      recent.append(number);
+      if (expandable) recent.append(el('span', 'visit-toggle'));
+      log.append(recent);
+      for (let i = 1; i < times.length; i++) {
+        const first = i === times.length - 1 && times[i] === isoTime(row.firstSeenAt);
+        log.append(entry(times[i], first ? text.firstOpened : text.earlier, false));
+      }
+      if (times.length && times.length < count) log.append(el('div', 'visit-note', text.knownVisits(times.length)));
+      return log;
+    };
+
     const renderRecord = (row) => {
       const item = el('article', 'record');
       item.dataset.key = row.key;
@@ -2385,25 +2716,11 @@
         if (venue.childElementCount) venue.append(' · ');
         venue.append(venueButton(type, row[type]));
       }
-      const dates = [row.receivedDate && text.received + row.receivedDate,
-        row.revisedDate && text.revised + row.revisedDate,
-        row.acceptedDate && text.accepted + row.acceptedDate].filter(Boolean).join(' · ');
-      const published = [row.availableOnlineDate && text.availableOnline + row.availableOnlineDate,
-        row.versionOfRecordDate && text.versionOfRecord + row.versionOfRecordDate,
-        row.publishedDate && text.published + row.publishedDate].filter(Boolean).join(' · ');
       item.append(line, byline);
       if (venue.childElementCount) item.append(venue);
-      if (dates) item.append(el('div', 'meta', dates));
-      if (published) item.append(el('div', 'meta', published));
-      const last = text.lastOpened + formatTime(row.lastSeenAt || row.firstSeenAt);
-      const caption = `${last} · ${text.visits(row.visitCount || 1)}`;
-      const times = visitTimes(row);
-      if (times.length > 1) {
-        const log = el('details', 'meta');
-        log.append(el('summary', '', caption), el('div', '', text.firstOpened + formatTime(times[0])));
-        if (times.length > 2) log.append(el('div', '', times.slice(1, -1).map(formatTime).join(' · ')));
-        item.append(log);
-      } else item.append(el('div', 'meta', caption));
+      const publication = publicationTimeline(row);
+      if (publication) item.append(publication);
+      item.append(visitLog(row));
       return item;
     };
 
@@ -2440,15 +2757,15 @@
       units.forEach((unit, i) => {
         const block = el('div', units.length > 1 ? 'unit numbered' : 'unit');
         if (units.length > 1) block.append(el('sup', '', String(i + 1)));
-        block.append(venueButton('institution', unit.name, unit));
+        block.append(venueButton('institution', unit.name, affiliationTarget(unit)));
         if (unit.description) block.append(el('div', 'unit-description', unit.description));
         const address = el('div', 'unit-address');
-        if (unit.locality) address.append(unit.locality, ', ');
+        if (unit.locality) address.append(displayName('location', unit.locality, text === messages.zh ? 'zh' : 'en', { kind: 'city', country: unitCountry(unit) }), ', ');
         const area = unit.locations.find((p) => p.kind !== 'country');
         const country = unit.locations.find((p) => p.kind === 'country');
-        if (area) address.append(venueButton('location', area.name));
+        if (area) address.append(venueButton('location', placeLabel(area, unit), affiliationTarget(unit, area)));
         if (unit.postal) address.append(` ${unit.postal}`);
-        if (country) address.append(address.textContent ? ' · ' : '', venueButton('location', country.name));
+        if (country) address.append(address.textContent ? ' · ' : '', venueButton('location', country.name, affiliationTarget(unit, country)));
         if (address.textContent) block.append(address);
         summary.append(block);
       });
@@ -2505,7 +2822,7 @@
       } else if (preserve && focus?.matches('a') && !focus.isConnected) {
         Array.from(list.querySelectorAll('a')).find((a) => a.href === focus.href)?.focus({ preventScroll: true });
       } else if (preserve && focus?.dataset.venue && !focus.isConnected) {
-        summaryButton(controlSelector(focus), focus.textContent)?.focus({ preventScroll: true });
+        summaryButton(controlSelector(focus), focusKey(focus))?.focus({ preventScroll: true });
       }
       panel.scrollTop = preserve ? panelScroll : 0;
       const anchor = anchors.find(([id]) => next.has(id));
@@ -2542,7 +2859,7 @@
         rows = refs.filter((ref) => hasRole(ref.author, ref.index, roleFilter.value)).map((ref) => ref.row);
       } else if (detail) {
         const affiliation = ['institution', 'location'].includes(detail.type)
-          ? affiliationView(rows, detail.type, detail.label, roleFilter.value) : null;
+          ? affiliationView(rows, detail.type, detail.label, roleFilter.value, detail) : null;
         rows = affiliation?.rows || venuePapers(rows, detail.type, detail.label);
         empty = !rows.length && (!affiliation || roleFilter.value === 'all');
         nodes.push(renderVenue(rows, affiliation));
@@ -2580,7 +2897,7 @@
     // Save controls and positions, not the old DOM or a stale copy of the papers.
     const openDetail = (next, target) => {
       if (detail?.type === next.type && (next.type === 'author' ? detail.key === next.key && detail.position === next.position :
-          venueKey(detail.label) === venueKey(next.label))) {
+          detail.kind === next.kind && detail.country === next.country && venueKey(detail.label) === venueKey(next.label))) {
         list.scrollTop = 0;
         authorBack.focus({ preventScroll: true });
         return;
@@ -2588,7 +2905,7 @@
       const item = target.closest('.record');
       trail.push({ detail, limit, sort: sort.value, direction: direction.value, role: roleFilter.value, group: group.value,
         scroll: list.scrollTop, panelScroll: panel.scrollTop, id: item?.dataset.viewId, selector: controlSelector(target),
-        label: target.textContent, offset: target.getBoundingClientRect().top - list.getBoundingClientRect().top,
+        focus: focusKey(target), offset: target.getBoundingClientRect().top - list.getBoundingClientRect().top,
         expanded: new Set(Array.from(list.querySelectorAll('details[open]'), (log) => log.closest('.record').dataset.viewId)) });
       detail = next;
       roleFilter.value = 'all';
@@ -2615,7 +2932,7 @@
         if (log && state.expanded.has(item.dataset.viewId)) log.open = true;
         if (state.id === item.dataset.viewId) target = item.querySelector(state.selector);
       }
-      if (!state.id) target = summaryButton(state.selector, state.label);
+      if (!state.id) target = summaryButton(state.selector, state.focus);
       panel.scrollTop = state.panelScroll;
       list.scrollTop = state.scroll;
       if (target && state.scroll) list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top - state.offset;
@@ -2683,7 +3000,6 @@
         return;
       }
       host.lang = lang;
-      formatter = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' });
       direction.setAttribute('aria-label', `${text.sort}: ${text.asc} / ${text.desc}`);
       for (const node of shadow.querySelectorAll('[data-label]')) node.textContent = text[node.dataset.label];
       button.title = text.open;
@@ -2704,7 +3020,7 @@
       }
     }
     sort.addEventListener('change', () => {
-      direction.value = sort.value === 'journal' ? 'asc' : 'desc';
+      direction.value = ['journal', 'processing'].includes(sort.value) ? 'asc' : 'desc';
       resetList();
     });
     direction.addEventListener('change', resetList);
@@ -2713,7 +3029,7 @@
     authorBack.addEventListener('click', goBack);
     list.addEventListener('click', async (event) => {
       const venue = event.target.closest('[data-venue]');
-      if (venue) return openDetail({ type: venue.dataset.venue, label: venue.textContent }, venue);
+      if (venue) return openDetail({ type: venue.dataset.venue, label: venue.dataset.original, kind: venue.dataset.kind, country: venue.dataset.country }, venue);
       const item = event.target.closest('.record');
       if (!item) return;
       const key = item.dataset.key;

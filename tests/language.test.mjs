@@ -42,8 +42,8 @@ test('both languages cover all controls, export columns and visit counts', () =>
   const { en, zh } = load(new Map(), 'en').messages;
   assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort());
   for (const [, key] of source.matchAll(/data-label="(\w+)"/g)) assert.ok(en[key] && zh[key]);
-  assert.deepEqual(Array.from(en.columns.slice(9)), ['Journal', 'Publisher', 'Open times', 'Revised', 'Available online', 'Version of record', 'First authors', 'Corresponding authors']);
-  assert.deepEqual(Array.from(zh.columns.slice(9)), ['期刊', '出版社', '打开时间记录', '修回日期', '在线发表日期', '正式版本日期', '第一作者', '通讯作者']);
+  assert.deepEqual(Array.from(en.columns.slice(9)), ['Journal', 'Publisher', 'Open times', 'Revised', 'Available online', 'Version of record', 'First authors', 'Corresponding authors', 'Received to accepted (days)']);
+  assert.deepEqual(Array.from(zh.columns.slice(9)), ['期刊', '出版社', '打开时间记录', '修回日期', '在线发表日期', '正式版本日期', '第一作者', '通讯作者', '收稿到接受天数']);
   assert.equal(en.visits(1), 'Opened once');
   assert.equal(en.visits(4), 'Opened 4 times');
   assert.equal(zh.visits(4), '打开 4 次');

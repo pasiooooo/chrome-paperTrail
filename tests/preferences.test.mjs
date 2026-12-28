@@ -5,7 +5,7 @@ import test from 'node:test';
 
 const source = readFileSync(new URL('../paperTrail.user.js', import.meta.url), 'utf8');
 const script = new Script(source.replace('init().catch(() => {});', `return {
-  readTheme, resolveTheme, THEME_KEY, LOGOS_KEY, CREST_CACHE, institutionIcon, institutionDomain, pennStateIcon
+  readTheme, resolveTheme, THEME_KEY, LOGOS_KEY, CREST_CACHE, institutionIcon, institutionDomain, displayName, pennStateIcon
 };`));
 function session(values = new Map(), request) {
   return script.runInNewContext({
@@ -45,6 +45,7 @@ test('icons require a unique exact match and a matching country', () => {
   assert.equal(lookup({...entry,locations:[]}), '');
   assert.equal(lookup({...entry,status:'inactive'}), '');
   assert.equal(lookup(entry,{...entry,links:[{type:'website',value:'https://other.example.edu'}]}),'');
+  assert.equal(lookup(entry,{...entry,id:'second'}),'');
 });
 
 test('coalesced requests, durable image and miss cache, opt-out and expiry', async () => {
@@ -71,4 +72,28 @@ test('coalesced requests, durable image and miss cache, opt-out and expiry', asy
   for (const row of values.get(api.CREST_CACHE)) row.expires=0;
   await api.institutionIcon(institution); assert.equal(calls.length,5);
   await api.institutionIcon({name:'Example University, Department, City'}); assert.equal(calls.length,5);
+});
+
+test('an existing registry response supplies labels even without an icon; no translation request', async () => {
+  const values = new Map(), calls = [];
+  const localized = {...entry, names:[
+    {lang:'en',types:['ror_display'],value:institution.name},
+    {lang:'zh',types:['acronym'],value:'例大'},
+    {lang:'zh',types:['label'],value:'示例大学'},
+  ]};
+  const api = session(values, options => {
+    calls.push(new URL(options.url).hostname);
+    options.onload(options.responseType === 'json' ? {status:200,response:{items:[localized]}} : {status:404});
+  });
+  assert.equal(await api.institutionIcon(institution),'');
+  const [cached] = values.get(api.CREST_CACHE);
+  assert.deepEqual(cached.labels,{en:institution.name,zh:'示例大学'});
+  const restarted = session(values, () => { calls.push('unexpected'); });
+  assert.equal(await restarted.institutionIcon(institution),'');
+  assert.equal(restarted.displayName('institution',institution.name,'zh',cached),'示例大学');
+  assert.equal(restarted.displayName('institution',institution.name,'zh',{icon:''}),institution.name);
+  assert.deepEqual(calls,['api.ror.org','t2.gstatic.com']);
+  const labels = {};
+  assert.equal(api.institutionDomain({items:[localized]},institution.name,'CN',labels),'');
+  assert.deepEqual(labels,{});
 });

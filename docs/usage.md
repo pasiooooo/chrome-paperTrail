@@ -16,7 +16,9 @@ Preferences are saved separately from your history. Article titles, author names
 
 Open an article page and complete any verification. In **Saved papers**, click a title to follow its DOI in a new tab, or its saved webpage if there is no DOI. The close button or `Esc` closes the focused panel.
 
-**Received**, **Revised**, **Accepted**, **Available online** and **Version of record** are separate from the general **Published** date. A publisher may hide existing dates or only insert them after an interaction. Paper Trail first reads hidden text and supported article data. If dates are missing, it can click a recognized **Show more** in article metadata once while the tab is visible. On ScienceDirect, a missing byline can also trigger this step. The publisher may load data in response. Revisit older articles to repair placeholder titles or dates previously copied from Received.
+The timeline shows the dates the publisher provides: **Received**, **Revised**, **Accepted**, **Available online** and **Version of record**. Intervals between consecutive stages are in calendar days. For example, 74 days to revision and one more day to acceptance give **Received to accepted: 75 days**. This is editorial processing time, not a rating of the paper. A general **Published** date appears separately when an online or version-of-record date is present.
+
+Some sites hide dates or insert them only after an interaction. Paper Trail first reads hidden text and supported article data. If dates are missing, it can click a recognized **Show more** in article metadata once while the tab is visible. On ScienceDirect, a missing byline can also trigger this step. The publisher may load data in response. Revisit older articles to repair placeholder titles or dates previously copied from Received.
 
 | Action for the same paper | Count |
 | --- | --- |
@@ -33,8 +35,9 @@ Tabs in the same browser profile share history. Adding, updating, deleting or cl
 
 The **Current paper** appears once above the sorted groups in its own tab, provided it matches the selected view and role. The remaining papers keep their sort and group order.
 
-- **Sort by** last open, open count or journal and choose ascending or descending. The initial view is newest first, without groups. **Group by** publication year, journal, publisher or author; missing values go last. Each coauthor gets a group, but the paper is stored only once.
-- Expand the last-opened line for earlier known visits in local time. Older records only have first and last timestamps. Missing visits cannot be reconstructed. Reopen papers to fill in available journal, publisher and author details.
+- **Sort by** last open, open count, **Time to acceptance** or journal. The initial view is newest first, without groups. Time to acceptance starts with the shortest interval. Receipt and acceptance on the same day count as **0 days**. Missing, partial, invalid or reversed endpoints have no duration and sort last in either direction.
+- **Group by** publication year, journal, publisher or author. Missing values go last. Each coauthor gets a group, but the paper is stored only once.
+- The number beside the clock is the open count. Hover for the full caption. Expand **Last opened** for the visit timeline, newest first. All known times use local `YYYY-MM-DDTHH:mm:ss`. Hover over one for the UTC timestamp. Older records may have only dates or the first and last visits. The count is preserved without inventing missing times.
 - Export first if you need a copy. The trash button asks for confirmation with the paper title. Deleting removes that paper from all groups. It is not a permanent block: a future page load may record the paper again. There is no undo or import.
 
 ## Journals and publishers
@@ -55,21 +58,21 @@ Matching requires a checksum-valid ORCID, an exact supported personal profile id
 
 ## Institutions and locations
 
-The author page groups repeated institution names and numbers multiple affiliations. Click the top-level institution or a location to explore your own records. Departments and postal codes are plain text. Address links are limited to a city or region and the country. For example, a US address with a state code links the state and **United States**. The role filter applies to the associated author. **Back** restores the previous view.
+The author page groups repeated institutions and numbers multiple affiliations. Click the top-level institution, a city or region, or the country to explore your records. Departments, additional locality details and postal codes stay plain text. The role filter applies to the associated author. **Back** restores the previous view.
 
-Country codes use ISO 3166-1 and the browser's English region names. For example, US, USA and U.S.A. appear as **United States**. Flags are displayed where supported. The script interprets older free-text addresses locally. The original text is retained. Names and addresses can be ambiguous; these views are not a verified employment history.
+City, region, country and university names follow **Language**. For example, **NYC** becomes **New York City** or **纽约市**. In a US address, **PA, USA** becomes **Pennsylvania, United States** or **宾夕法尼亚州，美国**. Country names use ISO 3166-1 and the browser's localized names. Flags appear where supported. The script uses local aliases and can reuse English and Chinese school names from a matching ROR icon lookup. There is no translation request. Without a reliable match it keeps the original name. Switching languages leaves saved addresses, links and the selected records unchanged.
 
 ## Privacy and storage
 
 - `@match *://*/*` covers top-level HTTP(S) pages, not frames. Detection runs locally. The script has no telemetry or background profile crawler. Clicking external links contacts the destination.
 - **Online school icons** is on by default. If no local image is available, opening an author or institution view can send the school name to [ROR](https://ror.org/) (`api.ror.org`). A unique match is checked against the country when known. Only its website domain goes to Google's favicon service (`t2.gstatic.com`). The two anonymous `GM_xmlhttpRequest` calls do not include author names, email addresses, article URLs or history. Website icons are not necessarily official seals. The Penn State fallback comes from its [site icon](https://www.psu.edu/favicon.ico).
-- Up to 200 lookup results are stored in Tampermonkey, separately from papers: 90 days for a successful icon, one day for a miss and 15 minutes for a temporary failure. Switching off online icons stops new requests without deleting cached images.
+- Up to 200 lookup results, including available school names, are cached separately from papers: 90 days for a successful icon, one day for a miss and 15 minutes for a temporary failure. Switching off online icons stops new requests without deleting cached results.
 - `GM_getValue` / `GM_setValue` store history, profile details, icon cache and preferences. `GM_addValueChangeListener` synchronizes tabs. `GM_getTab` / `GM_saveTab` keep per-tab visit days. `GM_registerMenuCommand` provides menu actions. With only site-local storage, the fallback omits profiles and cannot share records across sites.
 - The panel uses a closed shadow DOM, not a security boundary. Open it on trusted pages. Restrict site access or disable the script in Tampermonkey and reload affected tabs to stop collection there.
-- The oldest entries by last counted visit drop off beyond 5,000. **Export CSV** includes journal, publisher, known open times (ISO timestamps), article dates and first and corresponding authors. **Export JSON** also includes author contacts, profile sources and URLs that may have private query parameters. Keep exports private.
+- The oldest entries by last counted visit drop off beyond 5,000. **Export CSV** includes journal, publisher, known open times (ISO timestamps), article dates and first and corresponding authors. The last column, **Received to accepted (days)**, is blank for unknown durations. **Export JSON** also includes author contacts, profile sources and URLs that may have private query parameters. Keep exports private.
 
 ## Update or clear
 
-Export first. Update the original **Paper Reading Tracker** entry, confirm the new icon permissions if prompted, save and reload existing tabs once. Tampermonkey can check GitHub for updates according to its own settings.
+Export first. Update the original **Paper Reading Tracker** entry, save and reload existing tabs once. This keeps your history and preferences. Tampermonkey can check GitHub for updates according to its own settings.
 
 **Clear history** asks for confirmation and clears paper records and the icon cache, not your preferences. There is no undo or built-in JSON import.
