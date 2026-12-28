@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Reading Tracker
 // @namespace    local.paper-reading-tracker
-// @version      0.1.0
+// @version      0.1.1
 // @description  Automatically record opened paper pages and deduplicate them by DOI.
 // @match        *://*/*
 // @run-at       document-idle
@@ -17,6 +17,7 @@
   const STORAGE_KEY = 'paper-reading-tracker.records.v1';
   const MAX_RECORDS = 5000;
   const DOI_PATTERN = /10\.\d{4,9}\/[\-._;()/:A-Z0-9]+/i;
+  const NON_PAPER_HOST_PATTERN = /(^|\.)((?:x|twitter|facebook|instagram|linkedin|reddit|youtube|tiktok)\.com|threads\.net|bsky\.app)$/i;
   const DATE_PATTERN = /(?:\d{4}[-/.]\d{1,2}(?:[-/.]\d{1,2})?|\d{1,2}\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{4}|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+\d{4})/i;
   const MONTHS = {
     jan: 1, january: 1,
@@ -195,28 +196,39 @@
 
   function extractDoi(jsonLd, canonicalUrl) {
     const metadataValues = [
-      ...getMetaValues(
-        'citation_doi',
-        'prism.doi',
-        'dc.identifier',
-        'dcterms.identifier',
-        'article:doi',
-        'doi'
-      ),
-      jsonLd?.sameAs,
-      jsonLd?.identifier,
-      jsonLd?.url,
-      canonicalUrl,
+      ...getMetaValues('citation_doi', 'prism.doi', 'article:doi'),
+      ...getMetaValues('dc.identifier', 'dcterms.identifier')
+        .filter((value) => DOI_PATTERN.test(value)),
     ];
+
+    const identifiers = Array.isArray(jsonLd?.identifier) ? jsonLd.identifier : [jsonLd?.identifier];
+    for (const identifier of identifiers) {
+      if (typeof identifier === 'string') {
+        metadataValues.push(identifier);
+      } else if (identifier && typeof identifier === 'object' && /doi/i.test(String(identifier.propertyID || identifier.name || ''))) {
+        metadataValues.push(identifier.value || identifier['@value'] || '');
+      }
+    }
 
     for (const value of metadataValues) {
       const doi = normalizeDoi(value);
       if (doi) return doi;
     }
 
-    for (const link of document.querySelectorAll('a[href*="doi.org"], a[href*="/doi/"]')) {
-      const doi = normalizeDoi(link.href);
-      if (doi) return doi;
+    // Only inspect URLs that identify the current page as a DOI page. Do not
+    // scan every link: a social profile may contain a link to somebody else's DOI.
+    for (const value of [canonicalUrl, location.href]) {
+      try {
+        const url = new URL(value, location.href);
+        const isDoiUrl = /(^|\.)doi\.org$/i.test(url.hostname) ||
+          /\/doi(?:\/|$)/i.test(url.pathname) ||
+          DOI_PATTERN.test(url.pathname);
+        if (!isDoiUrl) continue;
+        const doi = normalizeDoi(value);
+        if (doi) return doi;
+      } catch {
+        // Ignore malformed canonical URLs.
+      }
     }
 
     return '';
@@ -292,8 +304,25 @@
     const hasArticleElement = Boolean(document.querySelector('article, main'));
     const hasCitationTitle = Boolean(getFirstMeta('citation_title'));
     const hasAcademicDate = Boolean(dates.received || dates.accepted || dates.published);
-    const hasPaperWords = /\babstract\b|\bintroduction\b|\bmethods?\b|\bresults?\b|\bdiscussion\b|\breferences\b|摘要|引言|方法|结果|讨论|参考文献/i.test(document.body?.innerText || '');
+    const bodyText = document.body?.innerText || '';
+    const paperMarkerPatterns = [
+      /\babstract\b/i,
+      /\bintroduction\b/i,
+      /\bmethods?\b/i,
+      /\bresults?\b/i,
+      /\bdiscussion\b/i,
+      /\breferences\b/i,
+      /摘要/,
+      /引言/,
+      /方法/,
+      /结果/,
+      /讨论/,
+      /参考文献/,
+    ];
+    const paperMarkerCount = paperMarkerPatterns.filter((pattern) => pattern.test(bodyText)).length;
+    const hasPaperWords = paperMarkerCount >= 2;
     const pathLooksLikeList = /\/(?:search|results?|category|categories|topic|topics|issue|issues|archive|archives|authors?|collections?)(?:\/|$)/i.test(location.pathname);
+    const isKnownNonPaperHost = NON_PAPER_HOST_PATTERN.test(location.hostname);
     const articleType = jsonLdTypes(jsonLd);
     const isScholarlyJsonLd = articleType.includes('scholarlyarticle') || articleType.includes('medicalscholarlyarticle');
     const isArticleJsonLd = articleType.includes('article') && !articleType.some((type) => /newsarticle|blogposting|socialmediapost/.test(type));
@@ -307,14 +336,13 @@
     if (hasArticleElement) evidence.push('article/main');
     if (isScholarlyJsonLd || isArticleJsonLd) evidence.push('JSON-LD article');
 
-    const hasFallbackArticleShape = hasArticleElement && authors.length && (abstract || hasAcademicDate || hasPaperWords);
-    const strongIdentity = doi || hasCitationTitle || isScholarlyJsonLd || isArticleJsonLd || hasFallbackArticleShape;
-    const enoughAcademicEvidence = authors.length || abstract || hasAcademicDate || hasPaperWords || isArticleJsonLd;
+    const hasFallbackArticleShape = hasArticleElement && hasPaperWords && (authors.length || hasAcademicDate);
+    const hasReliablePaperIdentity = Boolean(doi || hasCitationTitle || isScholarlyJsonLd);
     const likelyPaper = Boolean(
+      !isKnownNonPaperHost &&
       title &&
-      enoughAcademicEvidence &&
-      strongIdentity &&
-      (!pathLooksLikeList || doi || isScholarlyJsonLd || isArticleJsonLd)
+      (hasReliablePaperIdentity || hasFallbackArticleShape) &&
+      (!pathLooksLikeList || doi || isScholarlyJsonLd || hasCitationTitle)
     );
 
     if (!likelyPaper) return null;
