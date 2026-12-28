@@ -12,7 +12,7 @@
 
 ![English history panel with sorting, grouping, linked paper titles, journals and open times](docs/demo/panel-en.png)
 
-*Fictional papers in the default view: most recently opened first, with no grouping.*
+*Earlier panel with fictional papers. The current panel also pins the paper in this tab and shows author roles and clickable journals and publishers.*
 
 ## Installation
 
@@ -23,10 +23,12 @@
 ## Quick start
 
 1. Open a paper on a publisher's website. After any verification screen clears, look for **Saved**.
-2. Click the blue river icon in the lower right. Select a title to open its DOI or, if none was found, its webpage. Expand a repeated visit to see the known open times.
-3. Sort by last open, open count or journal. Group by publication year, journal, publisher or author. Use the trash button to remove one paper after confirmation.
-4. Select an author to see their details and matching papers in **your history**. Visiting a matching academic profile can fill in more details. [How identities are matched](docs/usage.md#author-profiles)
-5. **Language** follows the browser by default. Choose **English** or **简体中文** to override it. Export a CSV table or save the full records as JSON.
+2. Open the blue river icon. Each tab pins its current paper above the sorted list. Click a title for the DOI or saved webpage. Expand a repeated visit to see known open times.
+3. Sort by last open, count or journal. Group by publication year, journal, publisher or author. Filter by first author, corresponding author or both roles on the same byline.
+4. Click a **journal or publisher** to see its papers in your history. If the source supplies a website, open it separately. Click an author to see their [verified matches](docs/usage.md#author-profiles). Go back to resume where you left off.
+5. New records, metadata updates and confirmed deletions appear in other open tabs automatically. **Language** follows the browser unless you select **English** or **简体中文**. Export a CSV table or the full history as JSON.
+
+When updating, approve the new `GM_addValueChangeListener` permission if prompted and reload existing tabs once. [What syncs and what stays local](docs/usage.md#organize-history)
 
 Refreshing the same tab on the same day does not count as another open. A new tab or the first reload on a new local day adds a visit, not another paper. Without a DOI, the script matches normalized URLs. Chrome's built-in PDF viewer may not expose article metadata.
 

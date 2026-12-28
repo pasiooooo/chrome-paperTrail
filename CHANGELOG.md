@@ -1,5 +1,6 @@
 # Changelog
 
+[0.4.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.4.0
 [0.3.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.3.0
 [0.2.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.2.0
 [0.1.5]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.5
@@ -10,6 +11,46 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-28
+
+### English
+
+Open tabs now share history without a reload. Click a journal or publisher to see the papers you have opened from that source, then return to your place in the list.
+
+#### Upgrade Notes
+
+- Update **Paper Reading Tracker** in place, approve `GM_addValueChangeListener` if prompted and reload existing tabs once. Your history and counts stay intact. Revisit older papers to fill in new fields.
+
+#### Added
+
+- Additions, metadata changes, deletions and clearing sync across tabs without counting visits. Each tab pins its current paper once, subject to your filters, and keeps its own view and sort order.
+- Journal and publisher details show matching saved papers. A separate website link appears only if a source provided it. Back restores your previous view.
+- See and filter first authors, corresponding authors and authors with both roles on a paper. CSV adds these author names and the revised, online and version-of-record dates.
+
+#### Fixed
+
+- Read each date next to its label instead of repeating the received date. Keep the general publication date separate. Read supported collapsed content when it is already present in the page or article data.
+- Match affiliation markers, correspondence notes, emails and profile URLs to individual bylines. Information loaded only on interaction can be added when it appears. The script does not guess missing links or fetch profiles in the background.
+
+### 简体中文
+
+已打开的标签页无需刷新即可同步历史。点击期刊或出版社，可查看读过的相关论文，再返回原来的列表位置。
+
+#### 升级说明
+
+- 原位更新 **Paper Reading Tracker**，如有提示请确认 `GM_addValueChangeListener` 权限，再刷新已有标签页一次。保留原有记录和计数，重访旧论文可补齐新增字段。
+
+#### 新增
+
+- 新增、更新、删除和清空记录会跨标签页同步，同步不计访问。每个标签页在符合筛选条件时只置顶一次当前论文，保留自己的视图和排序。
+- 期刊、出版社详情页列出历史中匹配的论文。只有来源提供了网址才显示独立网站链接，返回时恢复原视图。
+- 标注并支持筛选第一作者、通讯作者和一作兼通讯。CSV 增加一作和通讯作者姓名，以及修回、在线发表和正式版本日期。
+
+#### 修复
+
+- 按各自标签读取日期，避免把收稿日期重复填入其他字段。单独保留常规发布日期。对于页面或文章数据中已有且能识别的折叠内容，无需手动展开。
+- 按署名关联单位上标、通讯注释、邮箱和个人主页。仅在交互后加载的资料可在出现后补录。脚本不会猜测缺失的链接，也不在后台访问作者主页。
 
 ## [0.3.0] - 2026-12-28
 

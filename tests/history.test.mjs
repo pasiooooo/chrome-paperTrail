@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Script } from 'node:vm';
+import test from 'node:test';
+
+const code = readFileSync(new URL('../paperTrail.user.js', import.meta.url), 'utf8');
+const script = new Script(code.replace('init().catch(() => {});', `
+  widget = { refreshIfOpen() { changed(); }, showToast() {} };
+  return { trackCurrentPage, listenForHistory, loadRecords, historyDates, dateUpdates, historySections,
+    venuePapers, venueLink,
+    authorIndex, combinePeople, mergeByline, hasRole, person, applyNotes, addNote, extractPaper, syncAuthorProfile,
+    get rows() { return records; }, get current() { return trackedRecord?.key; } };
+`));
+const doi = '10.5555/example';
+const email = ['test', 'example.org'].join('@');
+const name = 'Test Example';
+const orcid = '0000-0000-0000-001X';
+const history = 'Received 13 September 2024, Revised 26 November 2024, Accepted 27 November 2024, Available online 7 December 2024, Version of Record 16 January 2025.';
+const dates = {receivedDate: '2024-09-13', revisedDate: '2024-11-26', acceptedDate: '2024-11-27',
+  availableOnlineDate: '2024-12-07', versionOfRecordDate: '2025-01-16'};
+
+function open({ meta = {}, states = [], graph = [], store = {}, url = 'https://www.sciencedirect.com/science/article/pii/EXAMPLE' } = {}) {
+  const events = {};
+  const listen = (type, callback) => { events[type] = callback; };
+  const scripts = (data) => data.map(entry => ({textContent: typeof entry === 'string' ? entry : JSON.stringify(entry)}));
+  const document = {
+    title:'Sample', body:{innerText:''}, addEventListener:listen, querySelector:() => null,
+    querySelectorAll(selector) {
+      if (selector === 'meta') return Object.entries(meta).map(([name,content]) => ({getAttribute: key => ({name,content})[key]}));
+      if (selector.includes('application/ld+json')) return scripts(graph);
+      if (selector.includes('application/json')) return scripts(states);
+      return [];
+    },
+  };
+  const api = script.runInNewContext({
+    URL, location:new URL(url), document, window:{addEventListener:listen},
+    GM_getValue:() => structuredClone(store.rows || []), GM_setValue:(_, rows) => {
+      store.rows = structuredClone(rows); store.writes = (store.writes || 0) + 1;
+    },
+    GM_getTab:cb => cb({}), GM_saveTab() {}, GM_addValueChangeListener:(_, fn) => listen('value', fn),
+    changed() { store.refreshes = (store.refreshes || 0) + 1; },
+  });
+  api.loadRecords(); api.listenForHistory();
+  return {api, events, store};
+}
+const {api} = open();
+
+test('a shared history line has five independent dates, not a generic publication date', () => {
+  assert.deepEqual({...api.historyDates(history)}, dates);
+  assert.deepEqual({...api.historyDates('Received in revised form 4 Nov. 2024; Revised: 5 November 2024')}, {revisedDate:'2024-11-05'});
+  assert.deepEqual({...api.historyDates('修回日期：2024年11月26日，接受日期：2024年11月27日')}, {revisedDate:dates.revisedDate, acceptedDate:dates.acceptedDate});
+  const old = {...dates, acceptedDate:dates.receivedDate, publishedDate:dates.receivedDate};
+  assert.deepEqual({...api.dateUpdates(old, {...dates, publishedDate:'2025-01-01'})}, {acceptedDate:dates.acceptedDate, publishedDate:'2025-01-01'});
+  assert.deepEqual({...api.dateUpdates(dates, {acceptedDate:'2024', revisedDate:'2024-11-08'})}, {});
+});
+
+test('collapsed article state is scoped by DOI and PII, maps cross-references and never guesses a button URL', async () => {
+  const meta = {citation_title:'Study', citation_doi:doi, citation_publication_date:'2025/01/01'};
+  const tag = (key, text, attrs, children) => ({'#name':key, _:text, $:attrs, $$:children});
+  const profile = '/author/23/sample';
+  const groups = [tag('author-group', null, {}, [
+    tag('author', null, {orcid}, [tag('given-name','Test'), tag('surname','Example'), tag('cross-ref',null,{refid:'aff1 aff2 cor1'}), tag('e-address',email)]),
+    tag('author', null, {}, [tag('given-name','Example'), tag('surname','Two'), tag('profile-url',profile), tag('cross-ref',null,{refid:'aff2'})]),
+    tag('affiliation',null,{id:'aff1'},[tag('label','a'), tag('textfn','River Lab')]),
+    tag('affiliation',null,{id:'aff2'},[tag('label','b'), tag('textfn','Ice Lab')]),
+    tag('correspondence','Corresponding author',{id:'cor1'}),
+  ])];
+  const wrong = {authors:[{name:'Wrong Person'}], history:'Received 1 March 2019'};
+  const states = ['not valid JSON', {article:{...wrong,pii:'OTHER'}}, {article:{...wrong,doi:'10.5555/wrong'}},
+    {article:{doi, pii:'EXAMPLE', authors:{content:groups}, articleHistory:history, references:[wrong]}, related:wrong}];
+  const {api,store} = open({meta,states});
+  await api.trackCurrentPage(); await api.trackCurrentPage();
+  const [paper] = store.rows;
+  assert.equal(paper.publishedDate,'2025-01-01');
+  for (const [key,date] of Object.entries(dates)) assert.equal(paper[key],date);
+  assert.deepEqual(paper.authors,[name,'Example Two']);
+  const [a,b] = paper.authorDetails;
+  assert.deepEqual(a.affiliations,['River Lab','Ice Lab']); assert.deepEqual(b.affiliations,['Ice Lab']);
+  assert.deepEqual(a.emails,[email]); assert.deepEqual(b.emails,[]);
+  assert.ok(a.isFirstAuthor && a.isCorrespondingAuthor); assert.ok(!b.isFirstAuthor && !b.isCorrespondingAuthor);
+  assert.deepEqual(a.links,[]); assert.deepEqual(b.links,['https://www.sciencedirect.com'+profile]);
+  assert.equal(store.writes,1);
+});
+
+test('late structured dates, links and roles enrich without updating counted times', async () => {
+  const states = [];
+  const {api, store} = open({meta:{citation_title:'Study',citation_author:name,citation_doi:doi},states});
+  await api.trackCurrentPage(); const first = store.rows[0];
+  states.push({article:{dates:[{type:'received',date:'2024-09-13'}, {type:'accepted',year:2024,month:11,day:27}],
+    authors:[{name,profileUrl:'/author/14/sample',isCorrespondingAuthor:true}, {name:'Another Example',email,profileUrl:'javascript:void(0)'}]}});
+  await api.trackCurrentPage(); await api.trackCurrentPage();
+  const [paper] = store.rows;
+  assert.equal(store.writes,2); assert.equal(paper.visitCount,1); assert.equal(paper.lastSeenAt,first.lastSeenAt);
+  assert.equal(paper.receivedDate,dates.receivedDate); assert.equal(paper.acceptedDate,dates.acceptedDate);
+  assert.equal(paper.authorDetails[0].links.length,1); assert.deepEqual(paper.authorDetails[1].links,[]);
+  assert.equal(paper.authorDetails[0].isCorrespondingAuthor,true); assert.equal(paper.authorDetails[1].isCorrespondingAuthor,false);
+});
+
+test('ambiguous affiliation symbols do not assign two institutions or imply correspondence', () => {
+  const notes = new Map(), data = {affiliations:[],emails:[]};
+  api.addNote(notes,['1','aff1'],{affiliation:'First Lab'}); api.addNote(notes,['1','aff2'],{affiliation:'Second Lab'});
+  api.applyNotes(data,notes,['1','*']); assert.deepEqual(data.affiliations,[]); assert.ok(!data.isCorrespondingAuthor);
+  api.applyNotes(data,notes,['#aff2']); assert.deepEqual(data.affiliations,['Second Lab']);
+});
+
+test('same identity, different byline roles: late first author and profile visits never copy credit', async () => {
+  const earlier = {authors:[name]};
+  const authorDetails = api.mergeByline(earlier,{authorDetails:[api.person('First Example'),api.person(name,{orcid})]});
+  const other = {...api.person(name,{orcid}),isFirstAuthor:true,isCorrespondingAuthor:true};
+  const rows = [{key:'a',authorDetails},{key:'b',authorDetails:[other]}];
+  const {api:tab,store} = open({store:{rows}});
+  assert.equal(await tab.syncAuthorProfile({...api.person(name,{orcid,roles:['Professor']}),isCorrespondingAuthor:true},0),true);
+  const refs = tab.authorIndex(store.rows).byPaper.get('a')[1].group.refs;
+  assert.equal(refs.length,2); assert.equal(refs.filter(r=>tab.hasRole(r.author,r.index,'both')).length,1);
+  assert.equal(store.rows[0].authorDetails[1].isFirstAuthor,false); assert.equal(store.rows[0].authorDetails[1].isCorrespondingAuthor,false);
+  assert.equal(tab.combinePeople(refs.map(r=>r.author)).isCorrespondingAuthor,undefined);
+});
+
+test('pin belongs to a tab, not the stored sort or group, and a role filter can exclude it', () => {
+  const rows = [1,2,3].map(i=>({key:String(i),visitCount:i,journal:'Journal',authorDetails:[{name,isCorrespondingAuthor:i!==1}]}));
+  const sections = api.historySections(rows,'1','count','desc','journal');
+  assert.equal(sections[0].pinned,true); assert.deepEqual(Array.from(sections.flatMap(s=>s.rows),r=>r.key),['1','3','2']);
+  const filtered = api.historySections(rows,'1','count','asc','author','both');
+  assert.ok(filtered.every(s=>!s.pinned)); assert.equal(filtered.flatMap(s=>s.rows).length,2);
+  assert.deepEqual(rows.map(r=>r.key),['1','2','3']);
+});
+
+test('remote edits, clearing, and focus catch-up render only new snapshots and never write back', async () => {
+  const {api, store, events} = open({meta:{citation_title:'Study',citation_doi:doi}});
+  await api.trackCurrentPage(); assert.equal(api.current,'doi:'+doi);
+  const first = store.rows[0]; store.rows = [{...first,journal:'New Journal'}];
+  events.value('',null,structuredClone(store.rows),false); assert.notEqual(api.rows[0].journal,'New Journal');
+  events.value('',null,structuredClone(store.rows),true); assert.equal(api.rows[0].journal,'New Journal');
+  const renders = store.refreshes; events.pageshow(); events.focus(); assert.equal(store.refreshes,renders);
+  store.rows = [first,{key:'other'}]; events.visibilitychange(); assert.equal(api.rows.length,2);
+  store.rows = []; events.value('',null,[],true); await api.trackCurrentPage();
+  assert.equal(api.current,undefined); assert.equal(api.rows.length,0); assert.equal(store.writes,1);
+  store.rows = [first]; events.value('',null,[first],true); assert.equal(api.current,first.key); assert.equal(store.writes,1);
+});
+
+test('journal and publisher links stay separate and are enriched without counting', async () => {
+  const meta = {citation_title:'Study',citation_doi:doi,citation_journal_title:'Journal A',citation_publisher:'Press'};
+  const graph = [{'@type':'ScholarlyArticle', isPartOf:{'@type':'PublicationIssue', url:'/issue/42',
+    isPartOf:{'@type':'Periodical',name:'journal a', url:'/journal/a?utm_source=test',publisher:{'@id':'#press'}}}},
+    {'@type':'Organization','@id':'#press',name:'Other Press',url:'https://other.example/'}];
+  const {api,store} = open({meta,graph,url:'https://journal.example/paper'});
+  await api.trackCurrentPage();
+  const [row] = store.rows;
+  assert.equal(row.journalUrl,'https://journal.example/journal/a'); assert.ok(!row.publisherUrl);
+  meta.citation_publisher_url = 'https://press.example/';
+  await api.trackCurrentPage(); await api.trackCurrentPage();
+  assert.equal(store.rows[0].publisherUrl,meta.citation_publisher_url);
+  assert.equal(store.rows[0].lastSeenAt,row.lastSeenAt); assert.equal(store.writes,2);
+  for (const invalid of ['javascript:void(0)', 'data:,bad', '#press', 'Press', '/paper#journal']) assert.equal(api.venueLink(invalid),'');
+  const list = [row, {journal:'  JOURNAL    A '}, {publisher:'Journal A'}, {journal:'Journal A Letters'}];
+  assert.equal(api.venuePapers(list,'journal','Journal A').length,2);
+  assert.deepEqual(api.venuePapers(list,'publisher','Journal A'),[list[2]]);
+});
+
+test('a delayed DOI replaces the URL key in place and preserves this tab’s pin and visit', async () => {
+  const meta = {citation_title:'Study'};
+  const {api,store} = open({meta});
+  await api.trackCurrentPage(); const original = store.rows[0]; assert.match(api.current,/^url:/);
+  meta.citation_doi = doi;
+  await api.trackCurrentPage(); assert.equal(store.rows.length,1); assert.equal(store.rows[0].visitCount,1);
+  assert.equal(store.rows[0].lastSeenAt,original.lastSeenAt); assert.equal(api.current,'doi:'+doi);
+});
