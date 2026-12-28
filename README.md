@@ -12,7 +12,7 @@
 
 ![English history panel with sorting, grouping, linked paper titles, journals and open times](docs/demo/panel-en.png)
 
-*Earlier panel with fictional papers. The current panel also pins the paper in this tab and shows author roles and clickable journals and publishers.*
+*Earlier panel with fictional papers. Language and appearance are now in the Tampermonkey menu, not the panel.*
 
 ## Installation
 
@@ -25,13 +25,13 @@
 1. Open a paper or a supported ScienceDirect book chapter. After any verification screen clears, look for **Saved**. Paper Trail may expand the article's **Show more** section once to read missing dates.
 2. Open the blue river icon. Each tab pins its current paper above the sorted list. Click a title for the DOI or saved webpage. Expand a repeated visit to see known open times.
 3. Sort by last open, count or journal. Group by publication year, journal, publisher or author. Filter by first author, corresponding author or both roles on the same byline.
-4. Click a **journal or publisher** to see its papers in your history. From an [author page](docs/usage.md#author-profiles), click an **institution or location** to explore related records. Go back to resume where you left off.
-5. New records, metadata updates and confirmed deletions appear in other open tabs automatically. **Language** follows the browser unless you select **English** or **简体中文**. Export a CSV table or the full history as JSON.
+4. Click a journal, publisher or author to browse matching papers. [Author pages](docs/usage.md#author-profiles) link to profiles, institutions and locations. Hover over a profile icon for its identifier. A matched Scopus profile opens the corresponding author view when you open the panel.
+5. Open Tampermonkey’s **Paper Reading Tracker** menu for **Appearance** and **Language**. Both default to **Follow browser**. Select Light or Dark, English or 简体中文, or toggle **Online school icons**. The panel still offers CSV and JSON export.
 
-Update **Paper Reading Tracker** in place and reload existing tabs once. After that, switching tabs rechecks both the history and the current page. [How updates work](docs/usage.md#organize-history)
+Update **Paper Reading Tracker** in place and reload existing tabs once. Tampermonkey may ask for network access for school icons. [Permissions and cache](docs/usage.md#privacy-and-storage)
 
 Refreshing the same tab on the same day does not count as another open. A new tab or the first reload on a new local day adds a visit, not another paper. Without a DOI, the script matches normalized URLs. Chrome's built-in PDF viewer may not expose article metadata.
 
-Paper Trail runs on top-level HTTP(S) pages and keeps up to 5,000 papers locally. It does not upload your list or crawl profiles in the background. JSON exports may contain author contact information, visit times and source URLs. Keep them private.
+Paper Trail keeps up to 5,000 papers locally and does not upload your list. Online icons are on by default. When needed, a detail view looks up the school name in ROR and sends its website domain to Google’s favicon service. Icons are cached for 90 days. You can turn off lookups in the script menu. Keep JSON exports private: they may include author contacts and source URLs.
 
 [Permissions and storage](docs/usage.md#privacy-and-storage) · [Source](paperTrail.user.js) · [Development and releases](docs/release-notes.md) · [Report an issue](https://github.com/pasiooooo/chrome-paperTrail/issues)

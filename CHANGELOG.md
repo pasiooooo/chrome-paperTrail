@@ -1,5 +1,6 @@
 # Changelog
 
+[0.6.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.6.0
 [0.5.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.5.0
 [0.4.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.4.0
 [0.3.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.3.0
@@ -12,6 +13,40 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.6.0] - 2026-12-28
+
+### English
+
+Author pages now group repeated affiliations and put profile icons next to the name. Appearance and language follow the browser by default.
+
+#### Upgrade Notes
+
+- Update **Paper Reading Tracker** in place and reload open tabs once. The Tampermonkey menu now contains Appearance, Language and Online school icons. Existing records and language choices are preserved.
+- Icon lookup adds `GM_xmlhttpRequest` for `api.ror.org` and `t2.gstatic.com`. It is on by default. Opening an uncached detail can send the school name to ROR and the matched website domain to Google’s favicon service, not the reading list. Turn off lookups in the menu to use local icons only.
+
+#### Improved
+
+- School website icons are cached for 90 days. Misses and temporary errors are cached for shorter periods to avoid repeated requests.
+- Multiple affiliations are numbered. Departments stay plain text. Links lead to the top-level institution, a city or region and the full country name. Country codes are normalized and flags shown where supported.
+- Visiting a uniquely matched Scopus profile shows a notification and selects that author when you open the panel. Hover over a profile icon to see the identifier.
+- The script now automatically opens recognized in-page email disclosures for individual authors. It skips send buttons, forms and ambiguous addresses. This does not add a visit.
+
+### 简体中文
+
+作者页合并重复单位，在姓名旁显示主页图标。外观和语言默认跟随浏览器。
+
+#### 升级说明
+
+- 原位更新 **Paper Reading Tracker**，刷新已打开的标签页一次。“外观”“语言”和“在线校徽”都在 Tampermonkey 的脚本菜单中。保留已有历史和语言选择。
+- 校徽查询新增 `GM_xmlhttpRequest` 权限，仅连接 `api.ror.org` 和 `t2.gstatic.com`。默认开启，打开无缓存的相关详情时会向 ROR 查询学校名，向 Google 站点图标服务查询匹配的官网域名，不上传阅读清单。可在菜单关闭查询，仅使用本地图标。
+
+#### 改进
+
+- 学校官网图标缓存 90 天，未匹配和临时错误也会短期缓存，避免反复查询。
+- 多个单位用上标编号，院系保留普通文字。仅顶层单位、城市或地区、国家全称可点击。国家代码统一转换，支持时显示国旗。
+- 访问唯一匹配的 Scopus 主页会提示，打开面板时默认进入对应作者页。悬停在主页图标上可查看标识。
+- 自动展开能确认作者归属的页内邮箱控件，跳过发送按钮、表单和归属不明的地址，不增加论文打开次数。
 
 ## [0.5.0] - 2026-12-28
 

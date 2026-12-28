@@ -2,11 +2,15 @@
 
 **English** · [简体中文](usage.zh-CN.md) · [Installation](../README.md)
 
-## Language
+## Language and appearance
 
-Click the blue river icon or choose **View saved papers** in Tampermonkey. Select **Follow browser** (default), **English** or **简体中文**. Chinese browser locales use Simplified Chinese and other locales use English. The page language does not affect this choice.
+Click the blue river icon or select **View saved papers** under **Paper Reading Tracker** in Tampermonkey. The settings below are in this script menu, not in the history panel. The check mark indicates the active option.
 
-The panel, notifications, menu, confirmation and CSV headings change together. The preference is saved separately from paper history. Article titles, author names and JSON keys stay unchanged. The menu update uses the [Tampermonkey 5.0+ menu ID option](https://www.tampermonkey.net/documentation.php?q=GM_registerMenuCommand).
+- **Appearance**: Follow browser (default), Light or Dark. Automatic mode reacts to the browser's `prefers-color-scheme` for web content, which can differ from its toolbar theme.
+- **Language**: Follow browser (default), English or 简体中文. Chinese browser locales select Simplified Chinese, other locales select English. This also translates the menu, including the open command, notifications, confirmation prompts and CSV headings.
+- **Online school icons**: click to toggle lookups. Cached icons remain available offline.
+
+Preferences are saved separately from your history. Article titles, author names and JSON keys stay unchanged. The menu uses [Tampermonkey 5.0+ command IDs](https://www.tampermonkey.net/documentation.php?q=GM_registerMenuCommand).
 
 ## Find a paper again
 
@@ -43,27 +47,29 @@ Click an author to see their papers **in your history**, not a bibliography fetc
 
 **First** is the first listed author. **Corresponding** requires an explicit marker, associated note or metadata; an email alone is insufficient. **First & corresponding** requires both roles on the same author for that paper. The role filter narrows the displayed names and papers in list and venue views. In an author view, it filters that person's papers and keeps the coauthors visible.
 
-The script reads bylines on articles and supported ScienceDirect chapter pages, including reference work abstracts. It matches numbered and lettered affiliations, author cards, contact notes and links to individual authors. A page-local author reference is not a cross-paper identifier. If a site only supplies the link or email after you open an author card, open that card once. The script can save what appears without reloading. It never guesses a URL or email from a name.
+On supported article and ScienceDirect chapter pages, Paper Trail reads explicit byline links and contacts. If an email is missing, it tries to reveal it automatically using a recognized in-page email control for that author. It skips links to email apps, send buttons, forms and ambiguous recipients. The publisher may load data when a control opens. Addresses that require sign-in, verification or an unsupported interaction can remain missing.
 
-Paper Trail reads author-specific markup and structured metadata for profile links, ORCID, email and affiliations. If you visit a Google Scholar, ORCID, ResearchGate or supported university profile, the script can add aliases, position, research interests and source links to a unique match. It does not visit unrequested pages. A profile visit is not a paper open.
+Open an academic profile yourself to add details to a unique match. Scopus, ORCID, Google Scholar, ResearchGate and supported university pages can supply aliases, positions and research interests. The panel shows the matched author when opened on that page. A notification distinguishes a match from a profile update. Hover over an icon beside the name to see the identifier, or click to follow the saved link. ScienceDirect and Scopus links with the same numeric author ID share a single icon. Profile visits do not count as paper opens.
 
 Matching requires a checksum-valid ORCID, an exact supported personal profile identifier or an individual email plus the same full name. Names, initials, transliterations, university names and shared directories alone never link people. Conflicting identifiers or multiple possible matches stop automatic enrichment. Not all sites expose these fields, and markup can change.
 
 ## Institutions and locations
 
-On an author page, click an **institution** or a city, region or country in an affiliation. Each view lists papers from your history once, even when several coauthors match. Follow the related institutions or places and use **Back** to retrace your steps. A role filter applies to the author associated with that institution or place. Website links are shown only when supplied by the source.
+The author page groups repeated institution names and numbers multiple affiliations. Click the top-level institution or a location to explore your own records. Departments and postal codes are plain text. Address links are limited to a city or region and the country. For example, a US address with a state code links the state and **United States**. The role filter applies to the associated author. **Back** restores the previous view.
 
-Structured addresses and recognizable address suffixes in older text records are supported. Matching uses the displayed name, not geocoding: places with the same name may share a page. If an address cannot be separated, the affiliation remains clickable as a whole. These views reflect saved information, not a verified employment history.
+Country codes use ISO 3166-1 and the browser's English region names. For example, US, USA and U.S.A. appear as **United States**. Flags are displayed where supported. The script interprets older free-text addresses locally. The original text is retained. Names and addresses can be ambiguous; these views are not a verified employment history.
 
 ## Privacy and storage
 
-- `@match *://*/*` covers top-level HTTP(S) pages, not frames. Detection reads page metadata and text locally. The script has no telemetry, remote enrichment service, API key or fee. Following a link contacts the destination site.
-- `GM_getValue` / `GM_setValue` store history, author details and language. `GM_addValueChangeListener` receives history updates from other tabs. `GM_getTab` / `GM_saveTab` keep per-tab visit days. `GM_registerMenuCommand` opens the panel. With only site-local storage, the fallback omits author profiles and cannot share records across sites.
+- `@match *://*/*` covers top-level HTTP(S) pages, not frames. Detection runs locally. The script has no telemetry or background profile crawler. Clicking external links contacts the destination.
+- **Online school icons** is on by default. If no local image is available, opening an author or institution view can send the school name to [ROR](https://ror.org/) (`api.ror.org`). A unique match is checked against the country when known. Only its website domain goes to Google's favicon service (`t2.gstatic.com`). The two anonymous `GM_xmlhttpRequest` calls do not include author names, email addresses, article URLs or history. Website icons are not necessarily official seals. The Penn State fallback comes from its [site icon](https://www.psu.edu/favicon.ico).
+- Up to 200 lookup results are stored in Tampermonkey, separately from papers: 90 days for a successful icon, one day for a miss and 15 minutes for a temporary failure. Switching off online icons stops new requests without deleting cached images.
+- `GM_getValue` / `GM_setValue` store history, profile details, icon cache and preferences. `GM_addValueChangeListener` synchronizes tabs. `GM_getTab` / `GM_saveTab` keep per-tab visit days. `GM_registerMenuCommand` provides menu actions. With only site-local storage, the fallback omits profiles and cannot share records across sites.
 - The panel uses a closed shadow DOM, not a security boundary. Open it on trusted pages. Restrict site access or disable the script in Tampermonkey and reload affected tabs to stop collection there.
 - The oldest entries by last counted visit drop off beyond 5,000. **Export CSV** includes journal, publisher, known open times (ISO timestamps), article dates and first and corresponding authors. **Export JSON** also includes author contacts, profile sources and URLs that may have private query parameters. Keep exports private.
 
 ## Update or clear
 
-Export first. Update the existing **Paper Reading Tracker** entry in place. Confirm `GM_addValueChangeListener` if prompted, save and reload existing tabs once. Tampermonkey can check GitHub's latest release for updates; its update settings control these requests. This does not send your reading list. The icon is embedded.
+Export first. Update the original **Paper Reading Tracker** entry, confirm the new icon permissions if prompted, save and reload existing tabs once. Tampermonkey can check GitHub for updates according to its own settings.
 
-**Clear history** asks for confirmation and deletes the entire list, not your language preference. There is no undo or built-in JSON import. An export is an external copy, not an automatic restore point.
+**Clear history** asks for confirmation and clears paper records and the icon cache, not your preferences. There is no undo or built-in JSON import.

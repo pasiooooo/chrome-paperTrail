@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Reading Tracker
 // @namespace    local.paper-reading-tracker
-// @version      0.5.0
+// @version      0.6.0
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
@@ -18,6 +18,9 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM_getTab
 // @grant        GM_saveTab
+// @grant        GM_xmlhttpRequest
+// @connect      api.ror.org
+// @connect      t2.gstatic.com
 // ==/UserScript==
 
 (() => {
@@ -53,6 +56,10 @@
   let currentPaper = null;
   let trackTimer = null;
   let revealToken = -1;
+  const attemptedEmails = new Set();
+  let pendingEmail = null;
+  let matchedProfile = null;
+  let profileNotice = '';
   let widget = null;
 
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -413,53 +420,134 @@
   const unitPattern = /\b(?:university|universit[éeä]t?|institute|college|hospital|school|academy|department|faculty|division|labs?|laborator(?:y|ies)|centre|center|research|foundation|company|inc|ltd)\b|大学|学院|研究[所院]|实验室|医院|中心|公司/i;
   const placeNodes = '[itemprop="addressLocality"], [itemprop="addressRegion"], [itemprop="addressCountry"], .city, .country, .region, .state, [data-location]';
 
-  function affiliationParts(text) {
-    const pieces = text.split(/\s*[,，]\s*/).filter(Boolean);
-    let end = pieces.length;
-    for (let i = pieces.length - 1; i >= 0; i--) {
-      if (unitPattern.test(pieces[i]) && !/^(?:university|college) (?:park|station|city|place)$/i.test(pieces[i])) {
-        end = i + 1;
-        break;
+  // ISO 3166-1 alpha-2 + alpha-3 pairs. Display names come from the browser's
+  // CLDR data, not a network service. Read codes only in a country position.
+  const regionPairs = `ADAND AEARE AFAFG AGATG AIAIA ALALB AMARM AOAGO AQATA ARARG ASASM ATAUT AUAUS AWABW AXALA AZAZE
+    BABIH BBBRB BDBGD BEBEL BFBFA BGBGR BHBHR BIBDI BJBEN BLBLM BMBMU BNBRN BOBOL BQBES BRBRA BSBHS BTBTN BVBVT BWBWA BYBLR BZBLZ
+    CACAN CCCCK CDCOD CFCAF CGCOG CHCHE CICIV CKCOK CLCHL CMCMR CNCHN COCOL CRCRI CUCUB CVCPV CWCUW CXCXR CYCYP CZCZE
+    DEDEU DJDJI DKDNK DMDMA DODOM DZDZA ECECU EEEST EGEGY EHESH ERERI ESESP ETETH FIFIN FJFJI FKFLK FMFSM FOFRO FRFRA
+    GAGAB GBGBR GDGRD GEGEO GFGUF GGGGY GHGHA GIGIB GLGRL GMGMB GNGIN GPGLP GQGNQ GRGRC GSSGS GTGTM GUGUM GWGNB GYGUY
+    HKHKG HMHMD HNHND HRHRV HTHTI HUHUN IDIDN IEIRL ILISR IMIMN ININD IOIOT IQIRQ IRIRN ISISL ITITA JEJEY JMJAM JOJOR JPJPN
+    KEKEN KGKGZ KHKHM KIKIR KMCOM KNKNA KPPRK KRKOR KWKWT KYCYM KZKAZ LALAO LBLBN LCLCA LILIE LKLKA LRLBR LSLSO LTLTU LULUX LVLVA LYLBY
+    MAMAR MCMCO MDMDA MEMNE MFMAF MGMDG MHMHL MKMKD MLMLI MMMMR MNMNG MOMAC MPMNP MQMTQ MRMRT MSMSR MTMLT MUMUS MVMDV MWMWI MXMEX MYMYS MZMOZ
+    NANAM NCNCL NENER NFNFK NGNGA NINIC NLNLD NONOR NPNPL NRNRU NUNIU NZNZL OMOMN PAPAN PEPER PFPYF PGPNG PHPHL PKPAK PLPOL PMSPM PNPCN PRPRI PSPSE PTPRT PWPLW PYPRY
+    QAQAT REREU ROROU RSSRB RURUS RWRWA SASAU SBSLB SCSYC SDSDN SESWE SGSGP SHSHN SISVN SJSJM SKSVK SLSLE SMSMR SNSEN SOSOM SRSUR SSSSD STSTP SVSLV SXSXM SYSYR SZSWZ
+    TCTCA TDTCD TFATF TGTGO THTHA TJTJK TKTKL TLTLS TMTKM TNTUN TOTON TRTUR TTTTO TVTUV TWTWN TZTZA UAUKR UGUGA UMUMI USUSA UYURY UZUZB
+    VAVAT VCVCT VEVEN VGVGB VIVIR VNVNM VUVUT WFWLF WSWSM YEYEM YTMYT ZAZAF ZMZMB ZWZWE`;
+  const countries = new Map();
+  const countryKey = (s) => venueKey(s).replace(/[. '’\-]/g, '');
+  function countryInfo(label) {
+    if (!label) return null;
+    if (!countries.size) {
+      const en = new Intl.DisplayNames('en', { type: 'region' });
+      const zh = new Intl.DisplayNames('zh-CN', { type: 'region' });
+      for (const pair of regionPairs.split(/\s+/)) {
+        const code = pair.slice(0, 2);
+        const name = en.of(code);
+        for (const key of [code, pair.slice(2), name, zh.of(code)]) countries.set(countryKey(key), { code, name });
       }
+      for (const [alias, code] of Object.entries({ UK: 'GB', 'United States of America': 'US', 'Great Britain': 'GB',
+        PRC: 'CN', 'P.R. China': 'CN', 'People’s Republic of China': 'CN', 'Republic of Korea': 'KR', 'Russian Federation': 'RU',
+        'Czech Republic': 'CZ', Turkey: 'TR', UAE: 'AE', '中华人民共和国': 'CN' })) countries.set(countryKey(alias), countries.get(code.toLowerCase()));
     }
-    if (end === pieces.length && pieces.length >= 3 && !unitPattern.test(pieces.at(-1)) &&
-        /^(?:USA|U\.S\.A\.|UK|United States|United Kingdom|China|Canada|Australia|Germany|France|Italy|Japan|India|中国|美国|英国)$/i.test(pieces.at(-1))) end = pieces.length - 2;
-    return { name: pieces.slice(0, end).join(', '), locations: pieces.slice(end) };
+    return countries.get(countryKey(label)) || null;
+  }
+
+  // Publishers sometimes concatenate their formatted, structured and original
+  // addresses. Compare letters/digits without punctuation but keep the source text.
+  function singleAddress(text) {
+    const chars = [...text.matchAll(/[\p{L}\p{N}]/gu)];
+    const key = chars.map((m) => m[0]).join('').toLowerCase();
+    if (key.length < 40) return text;
+    const next = key.indexOf(key.slice(0, 20), 20);
+    if (next < 0 || key.slice(next, next + Math.floor(next * .75)) !== key.slice(0, Math.floor(next * .75))) return text;
+    const first = text.slice(0, chars[next].index).replace(/[,，;\s]+$/, '');
+    const rest = text.slice(chars[next].index);
+    return /[,，]/.test(first) || !/[,，]/.test(rest) ? first : singleAddress(rest);
+  }
+
+  const university = /\b(?:university|universit[éeä]t?|universidad|universidade|universiteit|polytechnic|academy of sciences|institute of technology)\b|大学|科学院/i;
+  const localPlace = /^(?:university|college) (?:park|station|city|place)$/i;
+  const usState = /^(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$/;
+  function affiliationParts(raw) {
+    const pieces = singleAddress(raw).split(/\s*[,，;；]\s*/).filter(Boolean);
+    let parent = -1, lastUnit = -1;
+    pieces.forEach((part, i) => {
+      if (localPlace.test(part) || !unitPattern.test(part) && !university.test(part)) return;
+      lastUnit = i;
+      if (university.test(part)) parent = i;
+    });
+    if (lastUnit < 0) lastUnit = pieces.length >= 3 && countryInfo(pieces.at(-1)) ? 0 : pieces.length - 1;
+    if (parent < 0) parent = lastUnit;
+    const orgs = pieces.slice(0, lastUnit + 1);
+    const name = orgs[parent] || raw;
+    const description = unique(orgs.filter((part) => venueKey(part) !== venueKey(name))).join(', ');
+    return { name, description, address: pieces.slice(lastUnit + 1) };
   }
 
   function normalizeAffiliation(input, items = []) {
     const source = resolveNode(input, items);
     const raw = cleanText(source?.raw || labelOf(source) || source?.text);
-    if (!raw || raw.length > 500) return null;
+    if (!raw || raw.length > 2000) return null;
     const parts = affiliationParts(raw);
-    const address = resolveNode(values(source?.address)[0], items);
-    const locations = new Map();
-    const addLocation = (place) => {
-      const node = resolveNode(place, items);
-      const name = labelOf(node).replace(/^\d{4,6}\s+|\s+\d{4,6}(?:-\d{4})?$/g, '').trim();
-      if (!name || name.length > 100 || !/\p{L}/u.test(name) || /@|\b(?:road|street|avenue|P\.?O\.? Box)\b|号|邮编/i.test(name)) return;
-      const key = venueKey(name);
-      const url = venueLink(node?.url || node?.['@id']);
-      if (!locations.has(key) || url) locations.set(key, { name, url });
-    };
-    const explicit = [...values(source?.locations), ...values(source?.location), address?.addressLocality, address?.addressRegion,
-      address?.addressCountry, ...(typeof address === 'string' ? address.split(/\s*[,，]\s*/) : [])].filter(Boolean);
-    for (const place of explicit.length ? explicit : parts.locations) addLocation(place);
-    const name = cleanText(source?.raw && source.name || parts.name);
+    const parent = resolveNode(values(source?.parentOrganization)[0], items);
+    const explicit = cleanText(source?.raw && source.name);
+    const name = labelOf(parent) || (explicit && !/[,，]/.test(explicit) && !university.test(parts.name) ? explicit : parts.name);
     if (!name || name.length > 500) return null;
-    const url = [source?.url, ...values(source?.sameAs), source?.['@id']].map(venueLink).find(Boolean) || '';
-    return { raw, name, url, locations: [...locations.values()] };
+    const description = cleanText(source?.description && source.raw ? source.description :
+      parent ? [parts.description, parts.name].filter(Boolean).join(', ') : parts.description);
+    const address = resolveNode(values(source?.address)[0], items);
+    const entries = [...values(source?.locations), ...values(source?.location)];
+    for (const [field, kind] of [['addressLocality','city'],['addressRegion','region'],['addressCountry','country']]) {
+      const node = resolveNode(address?.[field], items);
+      if (node) entries.push({ name: labelOf(node), url: node?.url, kind });
+    }
+    if (typeof address === 'string') entries.push(...address.split(/\s*[,，]\s*/));
+    const labels = entries.length ? entries : parts.address;
+    let postal = cleanText(source?.postal || address?.postalCode || parts.address.join(' ').match(/\b\d{4,6}(?:-\d{4})?\b/)?.[0]);
+    const places = [];
+    for (const place of labels) {
+      const node = resolveNode(place, items);
+      const label = labelOf(node).replace(/(?:^|\s)\d{4,6}(?:-\d{4})?(?=\s|$)/g, (zip) => { postal ||= zip.trim(); return ' '; }).trim();
+      if (!label || label.length > 100 || !/\p{L}/u.test(label) || /@|\b(?:road|street|avenue|P\.?O\.? Box)\b|号|邮编/i.test(label)) continue;
+      places.push({ name: label, kind: node?.kind, url: venueLink(node?.url || node?.['@id']) });
+    }
+    const last = places.find((p) => p.kind === 'country') || places.at(-1);
+    const country = last && (last.kind === 'country' || (!last.kind && !(postal && usState.test(last.name)))) ? countryInfo(last.name) : null;
+    const areas = places.filter((p) => !country || p !== last);
+    const region = areas.find((p) => p.kind === 'region' || (country?.code === 'US' && usState.test(p.name)));
+    const city = areas.find((p) => p.kind === 'city') || areas.find((p) => p !== region);
+    const area = (country?.code === 'US' && region) || city || region;
+    const locations = [];
+    if (area) locations.push({ ...area, kind: area === region ? 'region' : 'city' });
+    if (country) locations.push({ ...country, kind: 'country', url: last.url });
+    const locality = cleanText(source?.locality || (city && city !== area ? city.name : ''));
+    const org = parent || source;
+    const url = [org?.url, ...values(org?.sameAs), org?.['@id']].map(venueLink).find(Boolean) || '';
+    const logo = localLogo(org?.logo?.url || org?.logo);
+    return { raw, name, description, locality, postal, url, locations, ...(logo && { logo }) };
+  }
+
+  const institutionKey = (s) => venueKey(s).replace(/^the /, '').replace(/[.，,]/g, '');
+  function affiliationEntries(value) {
+    if (typeof value !== 'string') return [value];
+    const parts = value.split(/\s*[;；]\s*/).filter(Boolean);
+    return parts.length > 1 && parts.every((p) => unitPattern.test(p)) ? parts : [value];
   }
 
   function uniqueAffiliations(input, items = []) {
     const entries = new Map();
-    for (const value of values(input)) {
+    for (const value of values(input).flatMap(affiliationEntries)) {
       const unit = normalizeAffiliation(value, items);
       if (!unit) continue;
-      const key = venueKey(unit.name);
+      const key = institutionKey(unit.name);
       const old = entries.get(key);
       if (old) {
         old.url ||= unit.url;
+        if (!old.logo && unit.logo) old.logo = unit.logo;
+        old.description ||= unit.description;
+        old.locality ||= unit.locality;
+        old.postal ||= unit.postal;
         for (const loc of unit.locations) {
           const prior = old.locations.find((p) => venueKey(p.name) === venueKey(loc.name));
           if (prior) prior.url ||= loc.url;
@@ -477,7 +565,9 @@
   }
 
   function affiliationView(rows, type, label, role = 'all') {
-    const wanted = venueKey(label);
+    const alias = type === 'location' && !usState.test(label) ? countryInfo(label) : null;
+    const wanted = type === 'institution' ? institutionKey(label) : venueKey(alias?.name || label);
+    const units = new Map();
     const related = new Map();
     const sites = new Set();
     const matches = [];
@@ -488,7 +578,8 @@
         if (!hasRole(author, i, role)) return;
         for (const unit of authorUnits(author)) {
           const entity = type === 'institution' ? unit : unit.locations.find((place) => venueKey(place.name) === wanted);
-          if (!entity || venueKey(entity.name) !== wanted) continue;
+          if (!entity || (type === 'institution' ? institutionKey(entity.name) : venueKey(entity.name)) !== wanted) continue;
+          if (!units.has(unit.name)) units.set(unit.name, unit);
           included = true;
           if (entity.url) sites.add(entity.url);
           for (const peer of other === 'location' ? unit.locations : [unit]) related.set(venueKey(peer.name), peer.name);
@@ -496,7 +587,28 @@
       });
       if (included) matches.push(row);
     }
-    return { rows: matches, sites: [...sites], related: [...related.values()], other };
+    return { rows: matches, sites: [...sites], related: [...related.values()], other, units };
+  }
+
+  function localLogo(src) {
+    return typeof src === 'string' && src.length <= 6000 && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(src) ? src : '';
+  }
+
+  function affiliationLogo(node) {
+    // Only reuse a labelled image already loaded by the publisher. Never fetch a logo.
+    const image = node.querySelector('img[itemprop="logo"], img.institution-logo, img.university-logo, img[alt*="university logo" i]');
+    if (!image) return '';
+    const inline = localLogo(image.getAttribute('src'));
+    if (inline) return inline;
+    if (!image.complete || !image.naturalWidth || !image.naturalHeight) return '';
+    try {
+      const scale = 32 / Math.max(image.naturalWidth, image.naturalHeight);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 32;
+      const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
+      canvas.getContext('2d').drawImage(image, (32 - width) / 2, (32 - height) / 2, width, height);
+      return localLogo(canvas.toDataURL());
+    } catch { return ''; } // Cross-origin images without read permission remain on the page.
   }
 
   function affiliationFromDom(node) {
@@ -506,7 +618,11 @@
     const anchor = (el) => el?.closest?.('a[href]') || el?.querySelector?.('a[href]');
     const unitLink = anchor(unit) || Array.from(node.querySelectorAll('a[href]')).find((a) =>
       !address?.contains(a) && !a.closest(`${placeNodes}, sup`) && !a.querySelector(placeNodes) && !a.getAttribute('href').startsWith('#'));
-    const locations = Array.from(node.querySelectorAll(placeNodes), (n) => ({ name: n.getAttribute('data-location') || textOf(n), url: anchor(n)?.href }));
+    const locations = Array.from(node.querySelectorAll(placeNodes), (n) => ({
+      name: n.getAttribute('data-location') || textOf(n), url: anchor(n)?.href,
+      kind: n.matches('.country, [itemprop="addressCountry"]') ? 'country' : n.matches('.region, .state, [itemprop="addressRegion"]') ? 'region' :
+        n.matches('.city, [itemprop="addressLocality"]') ? 'city' : undefined,
+    }));
     if (!locations.length && address) {
       for (const part of textOf(address).split(/\s*[,，]\s*/)) locations.push({ name: part, url: textOf(address) === part ? anchor(address)?.href : '' });
     }
@@ -517,7 +633,7 @@
       for (const el of copy.querySelectorAll(`${placeNodes}, [itemprop="address"], [itemprop="location"], .address, address, .location`)) el.remove();
       name = affiliationText(copy).replace(/[,，;\s]+$/, '');
     }
-    return normalizeAffiliation({ name, raw, url: unitLink?.href, locations });
+    return normalizeAffiliation({ name, raw, url: unitLink?.href, logo: affiliationLogo(node), locations });
   }
 
   function person(name, data = {}) {
@@ -579,8 +695,18 @@
       if (id && /^[\w-]+$/.test(id) && !url.searchParams.has('view_op') && !url.searchParams.has('citation_for_view')) return `scholar:${id}`;
     }
     if (host === 'researchgate.net' && /^\/profile\/[^/]+$/.test(path)) return `rg:${path.slice(9)}`;
-    const sd = host === 'sciencedirect.com' && path.match(/^\/author\/(\d+)(?:\/|$)/);
-    if (sd) return `sd:${sd[1]}`;
+    // ScienceDirect author routes and the corresponding Scopus author page
+    // carry the same numeric Author ID. Never match a name slug or a search URL.
+    const sd = host === 'sciencedirect.com' && path.match(/^\/author\/(\d+)(?:\/[^/]+)?$/);
+    if (sd) return `scopus:${sd[1]}`;
+    if (host === 'scopus.com') {
+      const route = path.match(/^\/(?:pages\/)?author\/(\d+)(?:\/(?:overview|documents|metrics))?$/i);
+      if (route) return `scopus:${route[1]}`;
+      if (/^\/(?:authid\/detail|inward\/authorDetails)\.uri$/i.test(path)) {
+        const ids = unique([...url.searchParams].filter(([key]) => /^authorid$/i.test(key)).map(([, id]) => id));
+        if (ids.length === 1 && /^\d+$/.test(ids[0])) return `scopus:${ids[0]}`;
+      }
+    }
     // A directory endpoint can serve many people. Never infer identity from
     // the endpoint left over after dropping unknown or tracking parameters.
     if (isCampus(host) && !/\/(?:search|all|directory|list|index|details?|profile|view|show|team|lab|group|staff|faculty|people|members?)(?:\.[a-z]+)?$/i.test(path) &&
@@ -813,8 +939,9 @@
         if (cardName(card)) continue;
         const owners = Array.from(document.querySelectorAll('[aria-controls], [aria-describedby], [data-target], a[href^="#"]')).filter((owner) =>
           ['aria-controls', 'aria-describedby', 'data-target', 'href'].some((attribute) => cleanText(owner.getAttribute(attribute)).split(/\s+/).some((id) => id.replace(/^#/, '') === key)));
-        if (owners.length !== 1 || owners[0] !== node) continue;
+        if (owners.length !== 1 || owners[0] !== node || conflictingMailOwner(card, node)) continue;
         const extra = contactInfo(card);
+        if (unique(extra.emails.map(emailOf)).length > 1) extra.emails = [];
         for (const field of Object.keys(extra)) data[field].push(...extra[field]);
         if (correspondence.test(textOf(card))) data.isCorrespondingAuthor = true;
       }
@@ -841,7 +968,7 @@
       .map((field) => authorRef(node.getAttribute?.(field))));
   }
 
-  function domByline(notes, owners) {
+  function domByline(notes, owners, emailButtons) {
     const sd = isScienceDirectArticle();
     const group = sd && (document.querySelector('#author-group') || Array.from(document.querySelectorAll(scienceDirectAuthorGroup)).find((el) => !el.closest(unrelated)));
     const people = [];
@@ -855,6 +982,7 @@
           node = node.nextElementSibling;
         } else node = node.parentElement;
       }
+      if (node.matches?.('button') && isEmailDisclosure(node)) continue;
       if (!node || node === group || node.closest?.(unrelated) || node.closest?.(authorCards) ||
           node.closest?.('sup, .author-ref, .react-xocs-icon-only-link, a[href^="mailto:"], a[href*="orcid.org"], .affiliations, .correspondence')) continue;
       if (node.querySelectorAll?.('.given-name')?.length > 1) continue;
@@ -876,9 +1004,19 @@
       // On some publishers the correspondence and email controls are siblings of the name.
       for (let next = scope.nextElementSibling; next && parts.length < 8; next = next.nextElementSibling) {
         if (next.querySelector('.given-name, .surname, .author-name, [itemprop="author"]') || next.matches('.author, .author-name, .chapter-author, [itemprop="author"]')) break;
-        if (!next.matches('sup, .author-ref, .react-xocs-icon-only-link, a[href^="mailto:"], a[href^="#"], [data-email], [data-email-address], [aria-label*="correspond" i], .corresponding-author')) break;
+        if (!next.matches('sup, .author-ref, .react-xocs-icon-only-link, a[href^="mailto:"], a[href^="#"], [data-email], [data-email-address], [aria-label*="correspond" i], .corresponding-author') && !isEmailDisclosure(next)) break;
         if (ownerRefs(next).some((id) => /^au\d+$/i.test(id) && !ownerRefs(node).includes(id))) break;
         parts.push(next);
+      }
+      if (emailButtons) {
+        for (const part of parts) {
+          for (const control of [part, ...Array.from(part.querySelectorAll?.('button') || [])]) {
+            if (!isEmailDisclosure(control)) continue;
+            const key = nameKey(name);
+            const previous = emailButtons.get(control);
+            emailButtons.set(control, previous === undefined || previous === key ? key : null);
+          }
+        }
       }
       const authors = parts.map((part) => {
         const info = authorEvidence(part, notes);
@@ -981,7 +1119,9 @@
           people.push(node);
         } else if (/^(affiliation|correspondence|affiliations)$/.test(tag) && (node.$?.id || node.id || node.label)) {
           const keys = [node.$?.id, node.id, node.label, stateText(partsOf(node).find((n) => tagOf(n) === 'label'))];
-          const content = node.text || node.name || stateText(node);
+          // Do not concatenate a formatted textfn, its structured equivalent and source-text.
+          const rendered = partsOf(node).find((part) => tagOf(part) === 'textfn') || partsOf(node).find((part) => tagOf(part) === 'source-text');
+          const content = node.text || node.name || stateText(rendered) || stateText(node);
           if (tag === 'correspondence') {
             const emails = unique([...values(node.email), ...mailAddresses(content)].map(emailOf));
             addNote(result.notes, keys, { corresponding: true, emails: emails.length === 1 ? emails : [] });
@@ -1020,7 +1160,7 @@
       if (card.closest(unrelated) || card.querySelectorAll('.given-name, .author-name').length > 1) continue;
       const panel = card.matches(authorCards);
       const label = cardName(card) || (card.matches('a') ? authorLabel(card) : '');
-      const known = unique(ownerRefs(card).map((id) => owners.get(id)));
+      const known = unique(panelOwnerRefs(card).map((id) => owners.get(id)));
       if (known.length > 1) continue;
       let name = known[0] || '';
       if (names.includes(nameKey(label))) {
@@ -1041,7 +1181,7 @@
       if (!name || name.length > 160 || (primary.length && !names.includes(nameKey(name)))) continue;
       const info = authorEvidence(card, notes);
       if (!info.emails.length) info.emails.push(...inlineEmails(card));
-      if (!panel && unique(info.emails.map(emailOf)).length > 1) info.emails = [];
+      if (unique(info.emails.map(emailOf)).length > 1 && !names.includes(nameKey(label))) info.emails = [];
       const entry = { ...person(name, info), isCorrespondingAuthor: info.isCorrespondingAuthor || correspondence.test(content) };
       const key = nameKey(name);
       if (!extras.has(key)) extras.set(key, []);
@@ -1050,12 +1190,12 @@
     return [...extras.values()].filter((parts) => !identityConflict(parts)).map((parts) => sameByline(parts, 0));
   }
 
-  function extractByline(jsonLd, items, embedded) {
+  function extractByline(jsonLd, items, embedded, emailButtons) {
     const meta = metaByline();
     const structured = values(jsonLd?.author || jsonLd?.creator).map((a) => fromJsonAuthor(a, items)).filter((p) => p.name);
     const notes = bylineNotes();
     for (const [key, note] of embedded.notes) if (!notes.has(key)) notes.set(key, note);
-    const dom = domByline(notes, embedded.owners);
+    const dom = domByline(notes, embedded.owners, emailButtons);
     const fallback = getMetaValues('dc.creator', 'dcterms.creator', 'author').map((name) => person(name));
     const lists = [meta, structured, embedded.authors, dom, fallback];
     let primary = lists.find((list) => list.length) || [];
@@ -1232,6 +1372,7 @@
     const host = location.hostname.replace(/^www\./, '');
     if (/^scholar\.google\./.test(host)) return 'scholar';
     if (host === 'orcid.org') return 'orcid';
+    if ((host === 'scopus.com' || host === 'sciencedirect.com') && profileId(location.href).startsWith('scopus:')) return 'scopus';
     if (host === 'researchgate.net' && profileId(location.href).startsWith('rg:')) return 'rg';
     if (isCampus(host)) return 'campus';
     // Some university domains do not use .edu or .ac. Require an explicit
@@ -1257,6 +1398,7 @@
     const owner = resolveNode(page?.mainEntity, items) || (people.length === 1 ? people[0] : null);
     if (site === 'campus' && !page && (getFirstMeta('citation_title', 'citation_doi') || findArticleJsonLd(items))) return null;
     const selectors = {
+      scopus: '[data-testid="author-profile-header"], [data-testid="author-details-header"], [data-testid="author-header"], .author-profile-header, .author-details-header, .author-header, #authorProfileHeader, [itemtype$="/Person"]',
       scholar: '#gsc_prf_i',
       orcid: 'app-record-header, app-record-personal, .record-header, .personal-info, [itemtype$="/Person"]',
       rg: '[data-testid="profile-header"], .profile-header, .researcher-info, [itemtype$="/Person"], [class*="profile-header__info"]',
@@ -1264,15 +1406,19 @@
     };
     const panels = document.querySelectorAll(selectors[site]);
     if (site !== 'orcid' && panels.length > 1 && !Array.from(panels).every((el) => panels[0].contains(el))) return null;
-    const root = panels[0] || (site === 'campus' && id ? document.querySelector('main header, main .contact-info, main .profile') : null);
+    const scopusName = site === 'scopus' && (document.querySelector('[data-testid="author-name"], [data-testid="author-profile-name"]') ||
+      document.querySelector('main h1, h1, .author-profile-header .author-name'));
+    const root = panels[0] || (scopusName && (scopusName.closest?.('header, .author-profile, .author-details, [data-testid="author-profile"]') || scopusName.parentElement)) ||
+      (site === 'campus' && id ? document.querySelector('main header, main .contact-info, main .profile') : null);
     if (site === 'campus' && !root && !id && !page && !owner) return null;
     const structured = owner && jsonLdTypes(owner).includes('person') ? fromJsonAuthor(owner, items) : null;
     const label = textOf(root?.querySelector('#gsc_prf_in, [itemprop="name"], h1, .profile-name, .name, .record-name')) ||
       textOf(document.querySelector('h1, #gsc_prf_in, app-record-name .name'));
-    const name = structured?.name || label;
+    const name = structured?.name || textOf(scopusName) || label;
+    if (site === 'scopus' && /^(?:scopus|author (?:details|profile|search)|access denied|sign ?in|log ?in|welcome|作者详情|登录)(?:\b|$)/i.test(name)) return null;
     if (!name || name.length > 160 || isPlaceholderTitle(name)) return null;
     // Never scan a whole page of coauthors, publications or directory listings.
-    const data = contactInfo(root);
+    const data = contactInfo(site === 'scopus' && root?.matches?.('html,body,main') ? scopusName : root);
     if (site === 'orcid') {
       for (const el of document.querySelectorAll('app-record-personal, app-researcher-urls, app-record-keywords, app-record-emails')) {
         const extra = contactInfo(el);
@@ -1283,6 +1429,13 @@
     data.links.push(location.href);
     data.sources = [location.href];
     data.orcid.push(...getMetaValues('orcid', 'profile:orcid'));
+    if (site === 'scopus' && root && !root.matches?.('html,body,main')) {
+      for (const node of root.querySelectorAll('[data-testid="author-affiliation"], [data-testid="affiliation"], .affiliation-name')) {
+        if (!node.closest(unrelated)) data.affiliations.push(textOf(node));
+      }
+      for (const node of root.querySelectorAll('[data-testid="subject-area"], .subject-area')) data.subjects.push(textOf(node));
+      for (const node of root.querySelectorAll('[data-testid="orcid"], [data-orcid-id]')) data.orcid.push(node.getAttribute('data-orcid-id') || textOf(node));
+    }
     if (site === 'scholar' && root) {
       const affiliation = root.querySelector('.gsc_prf_il');
       if (affiliation && !affiliation.id) data.affiliations.push(textOf(affiliation));
@@ -1294,16 +1447,22 @@
     return combinePeople(parts);
   }
 
-  async function syncAuthorProfile(profile, token) {
+  function profileMatches(profile) {
     const keys = identityKeys(profile);
-    if (!keys.length || identityConflict([profile])) return false;
-    loadRecords();
-    if (token !== navigationToken) return false;
+    if (!keys.length || identityConflict([profile])) return [];
     const { buckets } = authorIndex(records);
     const matches = new Set(keys.flatMap((key) => buckets.get(key) || []).map((ref) => ref.group));
-    if (matches.size !== 1) return false;
+    if (matches.size !== 1) return [];
     const [{ refs }] = matches;
-    if (identityConflict([profile, ...refs.map((r) => r.author)])) return false;
+    return identityConflict([profile, ...refs.map((r) => r.author)]) ? [] : refs;
+  }
+
+  async function syncAuthorProfile(profile, token) {
+    if (token !== navigationToken) return false;
+    loadRecords();
+    const refs = profileMatches(profile);
+    matchedProfile = refs.length ? profile : null;
+    if (!refs.length) return false;
     let changed = false;
     for (const { row, index, author } of refs) {
       const updated = signedAuthor(combinePeople([author, profile]), index, author.isCorrespondingAuthor);
@@ -1316,7 +1475,7 @@
     return changed;
   }
 
-  function extractPaper() {
+  function extractPaper(emailButtons) {
     // Leave this navigation untracked until the publisher replaces the interstitial.
     const bodyText = document.body?.innerText || '';
     if (NON_PAPER_HOST_PATTERN.test(location.hostname) || isVerificationPage(bodyText)) return null;
@@ -1331,7 +1490,7 @@
     if (!title) return null;
     const doi = extractDoi(jsonLd, canonicalUrl);
     const embedded = articleState(doi);
-    const authorDetails = extractByline(jsonLd, jsonLdItems, embedded);
+    const authorDetails = extractByline(jsonLd, jsonLdItems, embedded, emailButtons);
     const authors = authorDetails.map((a) => a.name);
     const dates = extractDates(jsonLd, embedded.dates);
     const abstract = cleanText(
@@ -1593,9 +1752,15 @@
   }
 
   const LANGUAGE_KEY = 'paperTrail.language';
+  const THEME_KEY = 'paperTrail.appearance';
+  const LOGOS_KEY = 'paperTrail.onlineLogos';
+  const CREST_CACHE = 'paperTrail.institutionIcons.v1';
+  const crestRequests = new Map();
   const messages = {
     en: {
       open: 'View saved papers', heading: 'Saved papers', close: 'Close', language: 'Language', auto: 'Follow browser',
+      appearance: 'Appearance', light: 'Light', dark: 'Dark', onlineIcons: 'Online school icons', enabled: 'On', disabled: 'Off',
+      preferenceError: 'Could not save the setting.',
       csv: 'Export CSV', json: 'Export JSON', clear: 'Clear history', delete: 'Delete paper', back: 'All papers',
       sort: 'Sort by', group: 'Group by', none: 'None', recent: 'Last opened', count: 'Open count',
       journal: 'Journal', year: 'Publication year', publisher: 'Publisher', author: 'Author',
@@ -1611,12 +1776,15 @@
       aliases: 'Also listed as', affiliations: 'Affiliations', roles: 'Position', subjects: 'Research topics',
       institution: 'Institution', location: 'Location', institutions: 'Institutions', locations: 'Locations',
       emails: 'Email', links: 'Links', sources: 'Profile sources',
+      profileMatched: 'Author matched: ', profileUpdated: 'Author updated: ',
       noProfile: 'No unique identifier. Only this byline is shown; names alone are not matched.',
       revised: 'Revised: ', availableOnline: 'Available online: ', versionOfRecord: 'Version of record: ',
       columns: ['Title', 'Authors', 'Received', 'Accepted', 'Published', 'DOI or URL', 'First opened', 'Last opened', 'Opens', 'Journal', 'Publisher', 'Open times', 'Revised', 'Available online', 'Version of record', 'First authors', 'Corresponding authors'],
     },
     zh: {
       open: '查看已记录论文', heading: '已记录论文', close: '关闭', language: '语言', auto: '跟随浏览器',
+      appearance: '外观', light: '浅色', dark: '深色', onlineIcons: '在线校徽', enabled: '开启', disabled: '关闭',
+      preferenceError: '设置保存失败。',
       csv: '导出 CSV', json: '导出 JSON', clear: '清空记录', delete: '删除论文', back: '全部论文',
       sort: '排序', group: '分组', none: '不分组', recent: '打开时间', count: '打开次数',
       journal: '期刊', year: '发布年份', publisher: '出版社', author: '作者',
@@ -1632,6 +1800,7 @@
       aliases: '其他署名', affiliations: '单位', roles: '职务', subjects: '研究方向',
       institution: '单位', location: '地点', institutions: '相关单位', locations: '相关地点',
       emails: '邮箱', links: '相关链接', sources: '资料来源',
+      profileMatched: '已匹配作者：', profileUpdated: '已更新作者资料：',
       noProfile: '暂无唯一标识，仅显示本次署名，不按姓名合并。',
       revised: '修回：', availableOnline: '在线发表：', versionOfRecord: '正式版本：',
       columns: ['标题', '作者', '收到稿件日期', '接受日期', '发布日期', 'DOI或网页链接', '首次打开', '最近打开', '打开次数', '期刊', '出版社', '打开时间记录', '修回日期', '在线发表日期', '正式版本日期', '第一作者', '通讯作者'],
@@ -1655,6 +1824,109 @@
   function saveLanguage(choice) {
     if (typeof GM_setValue === 'function') GM_setValue(LANGUAGE_KEY, choice);
     else localStorage.setItem(LANGUAGE_KEY, choice);
+  }
+
+  function readTheme() {
+    try {
+      const mode = typeof GM_getValue === 'function' ? GM_getValue(THEME_KEY, 'auto') : localStorage.getItem(THEME_KEY);
+      if (mode === 'dark' || mode === 'light') return mode;
+    } catch { /* No persisted preference. */ }
+    return 'auto';
+  }
+
+  function resolveTheme(mode, browserDark) {
+    return mode === 'auto' ? (browserDark ? 'dark' : 'light') : mode;
+  }
+
+  function onlineLogos() {
+    try { return typeof GM_getValue === 'function' && GM_getValue(LOGOS_KEY, true) !== false; }
+    catch { return false; }
+  }
+
+  // Query only an institutional name, never an address, paper URL, or byline.
+  function lookupName(unit) {
+    const name = cleanText(unit?.name);
+    if (name.length < 3 || name.length > 120 || !/^[\p{L}\p{M} .’'&()\-]+$/u.test(name) || /(?:www\.|\.edu\b|\.com\b|https?|\b(?:department|faculty|division|street|road)\b|邮编|学院路)/i.test(name)) return '';
+    return university.test(name) || /\b(?:college|universidad|hochschule)\b|学院/i.test(name) ? name : '';
+  }
+
+  function institutionDomain(payload, name, country) {
+    const matches = new Set();
+    for (const item of values(payload?.items)) {
+      if (item.status !== 'active' || !item.types?.includes('education')) continue;
+      if (!item.names?.some((n) => !n.types?.includes('acronym') && institutionKey(n.value) === institutionKey(name))) continue;
+      if (country && !item.locations?.some((l) => l.geonames_details?.country_code === country)) continue;
+      const site = item.links?.find((link) => link.type === 'website')?.value;
+      if (!/^https?:\/\//i.test(site)) continue;
+      try {
+        const host = new URL(site).hostname;
+        if (/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/i.test(host)) matches.add(host);
+      } catch { /* Ignore malformed registry entries. */ }
+    }
+    return matches.size === 1 ? [...matches][0] : '';
+  }
+
+  function logoRequest(url, responseType) {
+    return new Promise((resolve, reject) => {
+      let handle;
+      const timer = setTimeout(() => { reject(new Error('Icon request timed out')); handle?.abort?.(); }, 9000);
+      const fail = () => { clearTimeout(timer); reject(new Error('Icon unavailable')); };
+      try {
+        handle = GM_xmlhttpRequest({ method: 'GET', url, anonymous: true, redirect: 'error', responseType,
+          onerror: fail, onabort: fail, ontimeout: fail,
+          onload(result) {
+            clearTimeout(timer);
+            if (result.status === 404) return resolve(null);
+            if (result.status !== 200) return fail();
+            resolve(result.response);
+          },
+        });
+      } catch { fail(); }
+    });
+  }
+
+  function readCrests() {
+    try {
+      const data = GM_getValue(CREST_CACHE, []);
+      return Array.isArray(data) ? data.filter((entry) => entry?.expires > Date.now()) : [];
+    } catch { return []; }
+  }
+
+  async function fetchCrest(name, country) {
+    const data = await logoRequest(`https://api.ror.org/v2/organizations?query=${encodeURIComponent(name)}`, 'json');
+    const domain = institutionDomain(data, name, country);
+    if (!domain || !onlineLogos()) return '';
+    const url = `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https%3A%2F%2F${domain}&size=32`;
+    const bytes = new Uint8Array(await logoRequest(url, 'arraybuffer'));
+    if (bytes.length < 24 || bytes.length > 4400 || ![137,80,78,71,13,10,26,10].every((b,i) => bytes[i] === b)) return '';
+    const header = new DataView(bytes.buffer);
+    if (header.getUint32(16) > 128 || header.getUint32(20) > 128) return '';
+    return localLogo(`data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`);
+  }
+
+  function institutionIcon(unit) {
+    const name = lookupName(unit);
+    if (!name || typeof GM_getValue !== 'function') return Promise.resolve('');
+    const country = unit.locations?.find((p) => p.kind === 'country')?.code || '';
+    const key = `${institutionKey(name)}|${country}`;
+    const hit = readCrests().find((entry) => entry.key === key);
+    if (hit) return Promise.resolve(localLogo(hit.icon));
+    if (!onlineLogos() || typeof GM_xmlhttpRequest !== 'function') return Promise.resolve('');
+    if (crestRequests.has(key)) return crestRequests.get(key);
+    const task = (async () => {
+      let icon = '', ttl = 86400000;
+      try {
+        icon = await fetchCrest(name, country);
+        if (icon) ttl *= 90;
+      } catch { ttl = 15 * 60000; }
+      if (!onlineLogos() || crestRequests.get(key) !== task) return '';
+      const recent = readCrests().filter((entry) => entry.key !== key).slice(0, 199);
+      try { GM_setValue(CREST_CACHE, [{key, icon, expires: Date.now() + ttl}, ...recent]); }
+      catch { /* Storage pressure must not break the author view. */ }
+      return icon;
+    })().finally(() => { if (crestRequests.get(key) === task) crestRequests.delete(key); });
+    crestRequests.set(key, task);
+    return task;
   }
 
   let text = messages[resolveLanguage('auto')];
@@ -1781,11 +2053,67 @@
     const before = records;
     records = key == null ? [] : records.filter((row) => row.key !== key);
     try { await saveRecords(); } catch (error) { records = before; throw error; }
+    if (key == null) {
+      crestRequests.clear();
+      try { if (readCrests().length) GM_setValue(CREST_CACHE, []); } catch { /* History deletion succeeded. */ }
+    }
     for (const row of removed) {
       removedInDocument.add(row.key);
       if (row.key === trackedRecord?.key) trackedRecord = null;
       for (const url of values(row.sourceUrls)) removedInDocument.add(url);
     }
+  }
+
+  function profileLinks(info) {
+    const links = new Map();
+    const labels = { orcid: 'ORCID', scopus: 'Scopus', scholar: 'Google Scholar', rg: 'ResearchGate', campus: 'University' };
+    const orcid = validOrcid(info.orcid);
+    for (const href of unique([orcid && `https://orcid.org/${orcid}`, ...values(info.links), ...values(info.sources)])) {
+      if (!/^https?:\/\//i.test(href) || !webLink(href)) continue;
+      const url = new URL(href);
+      const id = profileId(href);
+      const type = id ? id.split(':')[0] : 'website';
+      const key = id || href;
+      if (links.has(key) && !(type === 'scopus' && /^(www\.)?scopus\.com$/.test(url.hostname))) continue;
+      let identifier = id && type !== 'campus' ? id.slice(type.length + 1) : url.pathname.split('/').filter(Boolean).pop() || url.hostname;
+      try { identifier = decodeURIComponent(identifier); } catch { /* Keep malformed escapes literal. */ }
+      links.set(key, { type, href, label: labels[type] || url.hostname, identifier });
+    }
+    return [...links.values()];
+  }
+
+  // Small local copy of the site icon from https://www.psu.edu/favicon.ico.
+  // No favicon service, tracking pixels, or third-party requests when viewing history.
+  const pennStateIcon = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABwAAAAcBAMAAACAI8KnAAAAMFBMVEXt8fcgQX3+/v6Xr9AvT4exx+JSbp7////+/v4ILG5zirGIm7x0m8mysswAAAATN3VtAeAZAAAAEHRSTlP5/g3+/v7+WZn7/v7+CgD+q58uYAAAAXxJREFUeNotkEFIFGEYQN/8O4uhy9pshGUHp6WgLnvZRYRANoVUWGk86G1hbyVexEOEiHiSThEpkpAkmoJ4cK4q0kR0M9BOniaZgkWKj8amEdrc38N6fDze5RlBisLI1ee80D+nKCb2FuOts4Fr+T+79dGz12TpfKy11noxGnMmjGo2Pk1nANLH8zWTkR6/JGSQzPXqnAkH3x8WlfDk2H6DCajJIczlpRNAATS7nJdXbcAEkkMxUJYVUNC9FvO+wtPphl1Lkfj1j/63jVbjnHubDNLAQZK4NYcK/FY1F+r5YcADFH9dxm2fH+1QdlVpdjm5Grzi8FEx7ZBou+kf3vp69K1+cENFW2RtzFDHdObDSAUEVVotq6OXDWvuZU6l+mZOgaad9a4v8yBZ2wgtS78LIxWIIRH3Z2dI320Ju10PkZy9YVlRYaEpEDGEiNv/7Tveku96ICK5e6b+5KhARBCRQMY/fL7i50REAanCxMcHz0zvcg77xW1VKXnABcgDmgdy7PnHAAAAAElFTkSuQmCC';
+
+  const platformArt = {
+    orcid: '<circle cx="12" cy="12" r="11.7" fill="#91b715"/><path fill="white" d="M6 9h1.7v9H6zm4-2h4.2a5.5 5.5 0 010 11H10zm1.7 1.6v7.8h2.5a3.9 3.9 0 000-7.8z" fill-rule="evenodd"/><circle fill="white" cx="6.85" cy="6.4" r="1.1"/>',
+    scopus: '<rect width="24" height="24" rx="5" fill="#c45004"/><path stroke="white" stroke-width="2" fill="none" stroke-linecap="round" d="M11 6.8C7 4 3.8 6 4.5 9c.6 2.5 7 2.3 7 5.8 0 3.6-4.4 4.1-7.3 2M20 10.3c-4-3-8 1-6 5.5 1 2 4 2.7 6 .8"/>',
+    scholar: '<path fill="#4285f4" d="M0 10L12 1l12 9-12 9z"/><path fill="#1a59b8" d="M12 1v18L0 10z"/><circle fill="#b2d1ff" cx="12" cy="16.5" r="7"/>',
+    rg: '<rect width="24" height="24" rx="4" fill="#087e76"/><path d="M6 19V6h4a4 4 0 010 8H6m4 0l4 5M20 6a3 3 0 10.2 4V8.5h-2" stroke="white" fill="none" stroke-width="1.7"/>',
+    campus: '<path d="M2 9L12 3l10 6H2zm3 3v6m5-6v6m5-6v6m4-6v6M2 21h20" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+    website: '<g fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></g>',
+  };
+
+  function flagArt(code) {
+    // Common flags have a vector fallback for Windows fonts lacking flag ligatures.
+    if (code === 'US') {
+      const stripes = Array.from({length: 6}, (_, i) => `<rect y="${i * 2 + 1}" width="24" height="1" fill="white"/>`).join('');
+      const stars = Array.from({length: 50}, (_, i) => `<circle cx="${.9 + (i % 11) * .82}" cy="${.7 + Math.floor(i / 11) * 1.4 + (i % 11 % 2) * .7}" r=".24" fill="white"/>`).join('');
+      return `<rect width="24" height="13" fill="#b22234"/>${stripes}<rect width="10" height="7" fill="#3c3b6e"/>${stars}`;
+    }
+    if (code === 'CN') {
+      const star = 'M0-1 .225-.309 .951-.309 .363.118 .588.809 0 .382-.588.809-.363.118-.951-.309-.225-.309Z';
+      return '<rect width="24" height="13" fill="#de2910"/>' + [[4,3.5,2.1,0],[8,0.9,.74,23],[9.6,2.6,.74,46],[9.6,4.8,.74,70],[8,6.5,.74,21]]
+        .map(([x,y,s,r]) => `<path d="${star}" transform="translate(${x} ${y}) scale(${s}) rotate(${r})" fill="#ffde00"/>`).join('');
+    }
+    const bands = { DE: ['#161616','#d00','#ffce00'], NL: ['#ae1c28','white','#21468b'], RU: ['white','#0039a6','#d52b1e'], AT: ['#ed2939','white','#ed2939'],
+      FR: ['#002654','white','#ed2939'], IT: ['#009246','white','#ce2b37'], IE: ['#169b62','white','#ff883e'], BE: ['black','#fdda24','#ef3340'] };
+    if (bands[code]) return bands[code].map((color, i) => ['FR','IT','IE','BE'].includes(code) ?
+      `<rect x="${i * 8}" width="8" height="13" fill="${color}"/>` : `<rect y="${i * 13 / 3}" width="24" height="4.4" fill="${color}"/>`).join('');
+    if (code === 'GB') return '<rect width="24" height="13" fill="#012169"/><path stroke="white" stroke-width="3" d="M0 0l24 13M0 13L24 0"/><path stroke="#c8102e" stroke-width="1.3" d="M0 0l24 13M0 13L24 0"/><path stroke="white" stroke-width="4.4" d="M12 0v13M0 6.5h24"/><path stroke="#c8102e" stroke-width="2.6" d="M12 0v13M0 6.5h24"/>';
+    if (code === 'JP') return '<rect width="24" height="13" fill="white"/><circle cx="12" cy="6.5" r="4" fill="#bc002d"/>';
+    return '';
   }
 
   function createWidget() {
@@ -1796,65 +2124,100 @@
     const shadow = host.attachShadow({ mode: 'closed' });
     shadow.innerHTML = `
       <style>
-        :host { all: initial; color-scheme: light; direction: ltr; }
+        :host {
+          all: initial; color-scheme: light; direction: ltr;
+          --surface: #fff; --ink: #14233b; --muted: #46576f; --line: #e2e9f1;
+          --control: #273954; --border: #c4d2e2; --hover: #edf5ff; --pressed: #dcecff;
+          --link: #095ebb; --strong-link: #164d82; --active: #0755aa; --focus: #0865cc;
+          --danger: #ab2938; --danger-bg: #fff1f2; --scroll: #bcccdc;
+          --first: #20558c; --first-bg: #e9f3ff; --corresponding: #126052; --corresponding-bg: #e3f5ef;
+          --toast: #14233b; --toast-text: #fff;
+        }
+        :host([data-theme="dark"]) {
+          color-scheme: dark;
+          --surface: #161e29; --ink: #f0f5fc; --muted: #b5c4d7; --line: #354152;
+          --control: #dce6f4; --border: #52647c; --hover: #26364b; --pressed: #31455e;
+          --link: #88c2ff; --strong-link: #aacff8; --active: #d0e8ff; --focus: #75bdff;
+          --danger: #ff99a4; --danger-bg: #492632; --scroll: #60738d;
+          --first: #b6daff; --first-bg: #203b5b; --corresponding: #96e7d3; --corresponding-bg: #163e39;
+          --toast: #e1eafa; --toast-text: #152236;
+        }
         * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-        button, select { cursor: pointer; color: #273954; background: white; border: 1px solid #d5dfe9; border-radius: 7px; font-size: 13px; min-height: 32px; padding: 5px 10px; }
-        button:hover, select:hover { background: #edf5ff; border-color: #abc6e8; }
-        button:active { background: #dcecff; }
-        :focus-visible { outline: 2px solid #0865cc; outline-offset: 2px; }
+        button, select { cursor: pointer; color: var(--control); background: var(--surface); border: 1px solid var(--border); border-radius: 7px; font-size: 13px; min-height: 32px; padding: 5px 10px; }
+        button:hover, select:hover { background: var(--hover); border-color: var(--link); }
+        button:active { background: var(--pressed); }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
         .button, .panel, .toast { position: fixed; z-index: 2147483647; right: 18px; bottom: 18px; }
         .button { width: 42px; height: 42px; padding: 0; border: 0; border-radius: 30%; background: transparent; box-shadow: 0 3px 12px #0b44833d; }
         .button svg { display: block; width: 100%; height: 100%; }
         .button:hover { filter: brightness(1.06); }
         .button:active { filter: brightness(.93); }
-        .panel { bottom: 72px; width: min(660px, calc(100vw - 36px)); max-height: min(100vh - 92px, 740px); overflow: auto; display: flex; flex-direction: column; border: 1px solid #d5dfe9; border-radius: 16px; background: #fff; color: #14233b; box-shadow: 0 12px 40px #112c5130; font-size: 14px; line-height: 1.5; }
+        .panel { bottom: 72px; width: min(660px, calc(100vw - 36px)); max-height: min(100vh - 92px, 740px); overflow: auto; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 40px #112c5130; font-size: 14px; line-height: 1.5; }
         .hidden { display: none !important; }
         .header, .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; padding: 12px 18px; }
         .header strong { margin-right: auto; font-size: 17px; }
-        label { font-size: 13px; color: #44546a; display: flex; align-items: center; gap: 7px; }
+        label { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 7px; }
         select { padding: 4px 7px; }
         .close { display: grid; place-items: center; width: 32px; border-color: transparent; padding: 0; }
-        .actions { border-top: 1px solid #e2e9f1; }
-        [data-action="clear"] { margin-left: auto; border-color: transparent; color: #ab2938; }
-        [data-action="clear"]:hover { background: #fff1f2; }
-        .list { overflow: auto; overflow-anchor: none; padding: 0 18px; scrollbar-color: #bcccdc transparent; }
-        .record { padding: 15px 0; border-bottom: 1px solid #e2e9f1; overflow-wrap: anywhere; }
+        .actions { border-top: 1px solid var(--line); }
+        [data-action="clear"] { margin-left: auto; border-color: transparent; color: var(--danger); }
+        [data-action="clear"]:hover { background: var(--danger-bg); }
+        .list { overflow: auto; overflow-anchor: none; padding: 0 18px; scrollbar-color: var(--scroll) transparent; }
+        .record { padding: 15px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
         .record:last-child { border-bottom: 0; }
         .title { font-weight: 650; line-height: 1.4; }
-        .meta { margin-top: 4px; color: #46576f; font-size: 13px; line-height: 1.65; font-variant-numeric: tabular-nums; white-space: pre-line; }
-        .empty { padding: 30px 8px; color: #53667f; text-align: center; }
-        .toast { right: 72px; max-width: min(420px, 100vw - 90px); padding: 10px 14px; border-radius: 10px; background: #14233b; color: #fff; box-shadow: 0 4px 16px #10264230; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
-        .browse-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 18px 12px; border-bottom: 1px solid #dce5ee; }
+        .meta { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.65; font-variant-numeric: tabular-nums; white-space: pre-line; }
+        .empty { padding: 30px 8px; color: var(--muted); text-align: center; }
+        .toast { right: 72px; max-width: min(420px, 100vw - 90px); padding: 10px 14px; border-radius: 10px; background: var(--toast); color: var(--toast-text); box-shadow: 0 4px 16px #10264230; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+        .browse-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 18px 12px; border-bottom: 1px solid var(--line); }
         .browse-controls .role-control { margin-left: auto; }
         .browse-controls label { gap: 4px; }
         .browse-controls select { font-size: 12px; padding-inline: 5px; }
-        .role { margin-left: 5px; font-size: 11px; font-weight: 600; color: #20558c; background: #e9f3ff; padding: 2px 5px; border-radius: 4px; }
-        .role.corresponding { color: #126052; background: #e3f5ef; }
-        .pinned { color: #095ebb; font-weight: 650; font-size: 12px; margin-bottom: 5px; }
-        .group-heading { padding: 14px 0 6px; color: #405a7c; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+        .role { margin-left: 5px; font-size: 11px; font-weight: 600; color: var(--first); background: var(--first-bg); padding: 2px 5px; border-radius: 4px; }
+        .role.corresponding { color: var(--corresponding); background: var(--corresponding-bg); }
+        .pinned { color: var(--link); font-weight: 650; font-size: 12px; margin-bottom: 5px; }
+        .group-heading { padding: 14px 0 6px; color: var(--muted); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
         .title-line { display: flex; align-items: flex-start; gap: 8px; }
-        .title { flex: 1; color: #14233b; font-size: 15px; text-decoration: none; text-underline-offset: 3px; }
-        a:hover, .author-button:hover, .venue-button:hover { color: #0755aa; text-decoration: underline; }
+        .title { flex: 1; color: var(--ink); font-size: 15px; text-decoration: none; text-underline-offset: 3px; }
+        a:hover, .author-button:hover, .venue-button:hover { color: var(--active); text-decoration: underline; }
         .author-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; font-size: 13px; }
-        .author-button, .venue-button { min-height: 26px; max-width: 100%; padding: 0; border: 0; background: transparent; color: #095ebb; text-align: left; overflow-wrap: anywhere; text-underline-offset: 3px; }
+        .author-button, .venue-button { min-height: 26px; max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--link); text-align: left; overflow-wrap: anywhere; text-underline-offset: 3px; }
         .author-button:hover, .venue-button:hover { background: transparent; }
-        .venue-button { font-weight: 550; color: #21598c; vertical-align: baseline; }
-        .delete-button { flex: none; display: grid; place-items: center; width: 32px; padding: 0; border-color: transparent; color: #53667f; }
-        .delete-button:hover { color: #ab2938; background: #fff1f2; }
-        .venue { color: #233f60; font-weight: 550; font-size: 13px; }
-        .author-summary, .venue-summary { padding: 16px 0; border-bottom: 1px solid #e2e9f1; overflow-wrap: anywhere; }
+        .venue-button { font-weight: 550; color: var(--strong-link); vertical-align: baseline; }
+        .delete-button { flex: none; display: grid; place-items: center; width: 32px; padding: 0; border-color: transparent; color: var(--muted); }
+        .delete-button:hover { color: var(--danger); background: var(--danger-bg); }
+        .venue { color: var(--muted); font-weight: 550; font-size: 13px; }
+        .author-summary, .venue-summary { padding: 16px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
         .venue-summary h2 { margin: 2px 0; }
         .unit-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
         .unit-line [data-venue="location"] { font-weight: 400; }
         h2 { margin: 0 0 8px; font-size: 19px; }
-        .author-summary a, .venue-summary a { color: #095ebb; text-underline-offset: 3px; }
+        .author-summary a, .venue-summary a { color: var(--link); text-underline-offset: 3px; }
+        .profile-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin-bottom: 8px; }
+        .profile-heading h2 { margin: 0; max-width: 100%; }
+        .platforms { display: flex; flex-wrap: wrap; gap: 2px; }
+        .platform { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 5px; }
+        .platform:hover, .platform:focus-visible { background: var(--hover); }
+        .platform svg { width: 19px; height: 19px; }
+        .unit { position: relative; margin: 6px 0 9px; line-height: 1.5; font-size: 13px; }
+        .unit.numbered { padding-inline-start: 17px; }
+        .unit sup { position: absolute; top: 1px; left: 0; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+        .unit .venue-button { min-height: 23px; }
+        .unit [data-venue="institution"] { font-weight: 650; color: var(--strong-link); font-size: 14px; }
+        .unit-description, .unit-address { color: var(--muted); overflow-wrap: anywhere; }
+        .unit-address .venue-button { font-weight: 450; color: var(--muted); text-decoration: underline dotted var(--scroll); }
+        .unit-address .venue-button:hover, .unit [data-venue]:hover { color: var(--active); text-decoration: underline; }
+        .unit-crest, .country-flag { display: inline-block; margin-right: 5px; vertical-align: -3px; pointer-events: none; }
+        .unit-crest { height: 17px; width: 17px; object-fit: contain; }
+        .country-flag { font: 16px/1 'Segoe UI Emoji', 'Apple Color Emoji', sans-serif; }
+        .country-flag::before { content: attr(data-symbol); }
+        .country-flag svg { display: block; width: 19px; height: 11px; outline: 1px solid #15253621; border-radius: 1px; }
         .author-summary b { font-weight: 600; margin-right: 8px; }
-        summary { cursor: pointer; color: #095ebb; }
+        summary { cursor: pointer; color: var(--link); }
         .more { margin: 12px auto; display: block; }
         .header strong { overflow-wrap: anywhere; }
         @media (max-width: 560px) {
           .header, .actions, .browse-controls { padding-inline: 12px; gap: 6px; }
-          .header label { order: 1; flex-basis: 100%; justify-content: space-between; }
           .browse-controls .role-control { margin-left: 0; }
           .browse-controls label { flex: auto; justify-content: space-between; }
           .actions button, select { padding-inline: 5px; }
@@ -1879,9 +2242,6 @@
         <div class="header">
           <strong id="heading" data-label="heading"></strong>
           <button type="button" class="author-back hidden" data-label="back"></button>
-          <label><span data-label="language"></span>
-            <select class="language"><option value="auto" data-label="auto"></option><option value="zh" lang="zh-CN">简体中文</option><option value="en" lang="en">English</option></select>
-          </label>
           <button type="button" class="close"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M4 4l10 10M14 4 4 14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
         </div>
         <div class="browse-controls">
@@ -1902,16 +2262,46 @@
     document.body.appendChild(host);
 
     const button = shadow.querySelector('.button');
+    const decorate = (target, type, label, unit) => {
+      if (type === 'institution') {
+        const bundled = /^(?:the )?(?:pennsylvania state university|penn state(?: university)?)$/i.test(label);
+        const src = bundled ? pennStateIcon : localLogo(unit?.logo);
+        if (!src && !lookupName(unit)) return;
+        const crest = el('img', 'unit-crest');
+        crest.alt = '';
+        if (src) crest.src = src;
+        else {
+          crest.style.visibility = 'hidden';
+          Promise.resolve().then(async () => {
+            if (!target.isConnected || panel.classList.contains('hidden')) return;
+            const icon = await institutionIcon(unit);
+            if (!icon || !target.isConnected) return;
+            crest.src = icon;
+            crest.style.visibility = '';
+          });
+        }
+        target.prepend(crest);
+      }
+      if (type !== 'location') return;
+      const country = countryInfo(label);
+      if (country?.name !== label) return;
+      const flag = el('span', 'country-flag');
+      flag.setAttribute('aria-hidden', 'true');
+      const art = flagArt(country.code);
+      if (art) flag.innerHTML = `<svg viewBox="0 0 24 13">${art}</svg>`;
+      else flag.dataset.symbol = String.fromCodePoint(...Array.from(country.code, (s) => s.charCodeAt(0) + 127397));
+      target.prepend(flag);
+    };
     const panel = shadow.querySelector('.panel');
     const list = shadow.querySelector('.list');
     const toast = shadow.querySelector('.toast');
     let toastTimer = null;
-    const language = shadow.querySelector('.language');
     const sort = shadow.querySelector('.sort');
     const group = shadow.querySelector('.group');
     const close = shadow.querySelector('.close');
     const authorBack = shadow.querySelector('.author-back');
-    let menuId;
+    const menuItems = new Map();
+    const browserTheme = window.matchMedia?.('(prefers-color-scheme: dark)');
     const direction = shadow.querySelector('.direction');
     const roleFilter = shadow.querySelector('.role-filter');
     const trail = [];
@@ -1936,9 +2326,10 @@
       link.rel = 'noopener noreferrer';
       return link;
     };
-    const venueButton = (type, label) => {
+    const venueButton = (type, label, unit) => {
       const button = el('button', 'venue-button', label);
       button.dataset.venue = type;
+      decorate(button, type, label, unit);
       button.setAttribute('aria-label', `${text[type]}: ${label}`);
       return button;
     };
@@ -1949,6 +2340,7 @@
       const { type, label } = detail;
       const section = el('section', 'venue-summary');
       section.append(el('div', 'meta', text[type]), el('h2', '', label));
+      decorate(section.querySelector('h2'), type, label, affiliation?.units.get(label));
       if (affiliation?.related.length) {
         const line = el('div', 'meta unit-line');
         line.append(el('b', '', text[`${affiliation.other}s`]));
@@ -2018,7 +2410,20 @@
     const renderProfile = (refs) => {
       const info = combinePeople(refs.map((ref) => ref.author));
       const summary = el('section', 'author-summary');
-      summary.append(el('h2', '', info.name));
+      const heading = el('div', 'profile-heading');
+      heading.append(el('h2', '', info.name));
+      const icons = el('div', 'platforms');
+      for (const {type, href, label, identifier} of profileLinks(info)) {
+        const link = external(href, '');
+        link.className = 'platform';
+        link.dataset.platform = type;
+        link.title = identifier;
+        link.setAttribute('aria-label', `${label}: ${identifier}`);
+        link.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24">${platformArt[type]}</svg>`;
+        icons.append(link);
+      }
+      if (icons.childElementCount) heading.append(icons);
+      summary.append(heading);
       const field = (label, entries) => {
         if (!entries.length) return;
         const line = el('div', 'meta');
@@ -2030,19 +2435,25 @@
         summary.append(line);
       };
       field(text.aliases, info.aliases);
-      authorUnits(info).forEach((unit, i) => {
-        const line = el('div', 'meta unit-line');
-        if (!i) line.append(el('b', '', text.affiliations));
-        line.append(venueButton('institution', unit.name));
-        unit.locations.forEach((place, j) => line.append(j ? ',' : '·', venueButton('location', place.name)));
-        summary.append(line);
+      const units = authorUnits(info);
+      if (units.length) summary.append(el('b', 'meta', text.affiliations));
+      units.forEach((unit, i) => {
+        const block = el('div', units.length > 1 ? 'unit numbered' : 'unit');
+        if (units.length > 1) block.append(el('sup', '', String(i + 1)));
+        block.append(venueButton('institution', unit.name, unit));
+        if (unit.description) block.append(el('div', 'unit-description', unit.description));
+        const address = el('div', 'unit-address');
+        if (unit.locality) address.append(unit.locality, ', ');
+        const area = unit.locations.find((p) => p.kind !== 'country');
+        const country = unit.locations.find((p) => p.kind === 'country');
+        if (area) address.append(venueButton('location', area.name));
+        if (unit.postal) address.append(` ${unit.postal}`);
+        if (country) address.append(address.textContent ? ' · ' : '', venueButton('location', country.name));
+        if (address.textContent) block.append(address);
+        summary.append(block);
       });
       for (const key of ['roles', 'subjects']) field(text[key], info[key]);
-      if (info.orcid) field('ORCID', [external(`https://orcid.org/${info.orcid}`, info.orcid)]);
       field(text.emails, info.emails.map((email) => external(`mailto:${email}`, email)));
-      const urls = (links) => links.map((href) => external(href, new URL(href).hostname.replace(/^www\./, '')));
-      field(text.links, urls(info.links.filter((href) => !info.sources.includes(href) && !validOrcid(href))));
-      field(text.sources, urls(info.sources));
       if (!identityKeys(info).length) summary.append(el('div', 'meta', text.noProfile));
       return summary;
     };
@@ -2216,6 +2627,11 @@
       button.setAttribute('aria-expanded', String(open));
       if (open) {
         refreshVisiblePage();
+        const ref = matchedProfile && profileMatches(matchedProfile)[0];
+        if (ref && !detail) {
+          openDetail({ type: 'author', key: ref.row.key, position: ref.index, author: ref.author }, button);
+          return;
+        }
         resetList();
         close.focus({ preventScroll: true });
       } else {
@@ -2226,14 +2642,47 @@
       }
     };
 
-    const syncLanguage = () => {
+    function menu(key, label, action) {
+      if (typeof GM_registerMenuCommand !== 'function') return;
+      const old = menuItems.get(key);
+      if (old?.label === label) return;
+      const id = GM_registerMenuCommand(label, action, { id: old?.id });
+      menuItems.set(key, { label, id });
+    }
+    function choose(key, value) {
+      try {
+        if (key === LANGUAGE_KEY) saveLanguage(value);
+        else if (typeof GM_setValue === 'function') GM_setValue(key, value);
+        else localStorage.setItem(key, value);
+        syncSettings();
+      } catch { widget.showToast(text.preferenceError); }
+    }
+    let lastOnline;
+    function syncSettings() {
       const choice = readLanguage();
       const locale = resolveLanguage(choice);
-      language.value = choice;
+      const appearance = readTheme();
+      host.dataset.theme = resolveTheme(appearance, Boolean(browserTheme?.matches));
+      const online = onlineLogos();
       const lang = locale === 'zh' ? 'zh-CN' : 'en';
-      if (host.lang === lang) return;
-      host.lang = lang;
+      const labelsChanged = host.lang !== lang;
       text = messages[locale];
+      menu('open', text.open, () => showPanel(true));
+      for (const value of ['auto', 'light', 'dark']) {
+        menu(`theme-${value}`, `${appearance === value ? '✓ ' : ''}${text.appearance}: ${text[value]}`, () => choose(THEME_KEY, value));
+      }
+      for (const [value, label] of [['auto', text.auto], ['zh', '简体中文'], ['en', 'English']]) {
+        menu(`lang-${value}`, `${choice === value ? '✓ ' : ''}${text.language}: ${label}`, () => choose(LANGUAGE_KEY, value));
+      }
+      menu('logos', `${text.onlineIcons}: ${online ? text.enabled : text.disabled}`, () => choose(LOGOS_KEY, !onlineLogos()));
+      if (!online) crestRequests.clear();
+      const iconsChanged = online !== lastOnline;
+      lastOnline = online;
+      if (!labelsChanged) {
+        if (iconsChanged && detail && !panel.classList.contains('hidden')) render();
+        return;
+      }
+      host.lang = lang;
       formatter = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' });
       direction.setAttribute('aria-label', `${text.sort}: ${text.asc} / ${text.desc}`);
       for (const node of shadow.querySelectorAll('[data-label]')) node.textContent = text[node.dataset.label];
@@ -2243,22 +2692,17 @@
       close.setAttribute('aria-label', text.close);
       toast.classList.add('hidden');
       if (!panel.classList.contains('hidden')) render();
-      if (typeof GM_registerMenuCommand === 'function') {
-        menuId = GM_registerMenuCommand(text.open, () => showPanel(true), { id: menuId });
+    }
+    browserTheme?.addEventListener?.('change', syncSettings);
+    window.addEventListener('languagechange', syncSettings);
+    window.addEventListener('focus', syncSettings);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSettings(); });
+    if (typeof GM_addValueChangeListener === 'function' && typeof GM_registerMenuCommand === 'function') {
+      for (const key of [LANGUAGE_KEY, THEME_KEY, LOGOS_KEY]) {
+        try { GM_addValueChangeListener(key, (_key, _old, _next, remote) => { if (remote) syncSettings(); }); }
+        catch { /* Focus and visibility changes also resynchronize preferences. */ }
       }
-    };
-
-    language.addEventListener('change', () => {
-      try {
-        saveLanguage(language.value);
-        syncLanguage();
-      } catch {
-        language.value = readLanguage();
-        widget.showToast(text.languageError);
-      }
-    });
-    window.addEventListener('languagechange', syncLanguage);
-    window.addEventListener('focus', syncLanguage);
+    }
     sort.addEventListener('change', () => {
       direction.value = sort.value === 'journal' ? 'asc' : 'desc';
       resetList();
@@ -2302,6 +2746,11 @@
     });
 
     widget = {
+      selectProfile() {
+        if (detail || panel.classList.contains('hidden') || !matchedProfile) return;
+        const ref = profileMatches(matchedProfile)[0];
+        if (ref) openDetail({ type: 'author', key: ref.row.key, position: ref.index, author: ref.author }, button);
+      },
       refreshIfOpen() {
         if (panel.classList.contains('hidden')) return;
         if (!records.length && trail.length) {
@@ -2317,7 +2766,7 @@
         toastTimer = setTimeout(() => toast.classList.add('hidden'), 4200);
       },
     };
-    syncLanguage();
+    syncSettings();
     return widget;
   }
 
@@ -2326,6 +2775,17 @@
     return records.find((item) => item.key === key) || records.find((item) =>
       (!item.doi || !paper.doi) && (item.link === paper.link || item.sourceUrls?.includes(paper.link))
     );
+  }
+
+  function panelOwnerRefs(card) {
+    const refs = [...card.querySelectorAll('[data-author-id], [data-author-ref], [name^="bau"]')];
+    return unique([...ownerRefs(card), ...refs.flatMap(ownerRefs)]);
+  }
+
+  function conflictingMailOwner(panel, button) {
+    const ids = ownerRefs(button).filter((id) => /^au\d+$/i.test(id));
+    const declared = panelOwnerRefs(panel).filter((id) => /^au\d+$/i.test(id));
+    return declared.length > 1 || (ids.length > 0 && declared.some((id) => !ids.includes(id)));
   }
 
   function paperNeedsRefresh(paper) {
@@ -2365,6 +2825,91 @@
       revealToken = token;
       try { button.click(); } catch { return; }
       if (token === navigationToken) scheduleTrack(120);
+      return true;
+    }
+  }
+
+  const emailPanels = `${authorCards}, .popover, .popover-content, .email-popover, .email-address, [data-testid*="email" i], [role="alertdialog"]`;
+
+  function isEmailDisclosure(button) {
+    if (!button.matches?.('button') || button.disabled || button.form || button.closest(`${unrelated}, form, a, [hidden], [inert], [aria-disabled="true"], [aria-hidden="true"]`) ||
+        button.matches('[type="submit"], [type="reset"], [formaction], [href], [data-url], [data-href], [onclick], [download], [target]')) return false;
+    const icon = button.querySelector('svg, .icon-email, .icon-mail');
+    const use = icon?.querySelector('use');
+    const description = cleanText([textOf(button), ...['title','aria-label','name','class','data-testid','data-aa-name'].map((a) => button.getAttribute(a)),
+      icon?.getAttribute('class'), use?.getAttribute('href'), use?.getAttribute('xlink:href')].join(' '));
+    if (/mailto:|send|compose|write|message|share|subscribe|alert|request|发送|撰写|分享|订阅/i.test(description)) return false;
+    if (!/(?:^|[^a-z])(?:e-?mail|mail|envelope)(?![a-z])|电子邮件|邮箱/i.test(description)) return false;
+    return button.hasAttribute('aria-controls') || button.hasAttribute('aria-expanded') || button.hasAttribute('aria-haspopup') ||
+      /(?:show|view|display|reveal) e-?mail|(?:查看|显示)邮箱/i.test(description) ||
+      (isScienceDirectArticle() && button.matches('.react-xocs-icon-only-link, [name^="bau"], [aria-label*="email address" i]'));
+  }
+
+  function stopEmail() {
+    if (!pendingEmail) return;
+    clearTimeout(pendingEmail.timeout);
+    document.removeEventListener('pointerdown', stopEmail, true);
+    document.removeEventListener('keydown', stopEmail, true);
+    pendingEmail = null;
+  }
+
+  function visibleEmailPanels() {
+    return Array.from(document.querySelectorAll(emailPanels)).filter((p) => !p.closest(`${unrelated}, form, [hidden], [inert], [aria-hidden="true"]`) &&
+      window.getComputedStyle(p).display !== 'none' && window.getComputedStyle(p).visibility !== 'hidden');
+  }
+
+  // A publisher may reuse one portal for all authors. Bind only a new, unambiguous
+  // response to our single outstanding button, never an already-open card.
+  function collectEmail(paper) {
+    const request = pendingEmail;
+    if (!request) return;
+    if (document.hidden || request.token !== navigationToken || request.paper !== makeKey(paper)) return stopEmail();
+    const matches = paper.authorDetails.filter((p) => nameKey(p.name) === request.owner);
+    if (matches.length !== 1) return stopEmail();
+    const [author] = matches;
+    const candidates = visibleEmailPanels().filter((panel) => !request.before.has(panel));
+    const target = document.getElementById(request.button.getAttribute('aria-controls') || '');
+    if (target && !request.before.has(target) && !target.closest('form, [hidden], [aria-hidden="true"]')) candidates.unshift(target);
+    const fresh = unique(candidates).filter((p) => !candidates.some((outer) => p !== outer && outer.contains(p)));
+    for (const panel of fresh) {
+      if (panel.closest(unrelated) || panel.querySelector('form, textarea') || panel.querySelectorAll('.author-name, .given-name').length > 1) continue;
+      if (conflictingMailOwner(panel, request.button)) continue;
+      const label = cardName(panel);
+      if (label && nameKey(label) !== request.owner && !/^(?:e-?mail(?: address)?|邮箱)$/i.test(label)) continue;
+      if (panel !== target && nameKey(label) !== request.owner && (!isScienceDirectArticle() || fresh.length !== 1)) continue;
+      const data = contactInfo(panel);
+      const emails = unique([...data.emails, ...inlineEmails(panel)].map(emailOf));
+      if (emails.length !== 1 || identityConflict([author, person(author.name, data)])) continue;
+      author.emails = unique([...author.emails, ...emails]);
+      stopEmail();
+      const dismiss = panel.querySelector('button[aria-label="Close" i], button[aria-label="关闭"], button[data-testid="close-button"]');
+      if (dismiss && !dismiss.form && !dismiss.closest('form, a') && !dismiss.matches('[href], [formaction], [type="submit"]')) dismiss.click();
+      return;
+    }
+    if (author.emails.length) stopEmail();
+  }
+
+  function revealMissingMetadata(paper, buttons, token) {
+    if (token !== navigationToken || document.hidden || pendingEmail || revealMetadata(paper, token)) return;
+    for (const [button, owner] of buttons) {
+      if (!owner || attemptedEmails.has(owner) || !button.isConnected || !isEmailDisclosure(button) || button.getAttribute('aria-expanded') === 'true') continue;
+      const authors = paper.authorDetails.filter((p) => nameKey(p.name) === owner);
+      if (authors.length !== 1 || authors[0].emails.length || displayAuthors(trackedRecord).some((p) => nameKey(p.name) === owner && p.emails?.length)) continue;
+      const style = window.getComputedStyle(button);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const before = new Set(visibleEmailPanels());
+      if ([...before].some((p) => p.matches('[role="dialog"], [role="alertdialog"]'))) return;
+      const target = document.getElementById(button.getAttribute('aria-controls') || '');
+      if (target?.matches('a, form') || target?.querySelector('form, textarea') || before.has(target)) continue;
+      attemptedEmails.add(owner);
+      pendingEmail = { owner, button, before, token, paper: makeKey(paper), timeout: setTimeout(() => {
+        stopEmail();
+        if (token === navigationToken) scheduleTrack(0);
+      }, 2500) };
+      document.addEventListener('pointerdown', stopEmail, true);
+      document.addEventListener('keydown', stopEmail, true);
+      try { button.click(); } catch { stopEmail(); }
+      if (token === navigationToken) scheduleTrack(100);
       return;
     }
   }
@@ -2374,15 +2919,29 @@
     const site = profileSite();
     if (site) {
       const profile = personProfileFromPage(site);
-      if (profile && await syncAuthorProfile(profile, token)) widget?.refreshIfOpen();
+      if (profile) {
+        const changed = await syncAuthorProfile(profile, token);
+        if (token !== navigationToken) return;
+        if (changed) widget?.refreshIfOpen();
+        if (matchedProfile) {
+          const notice = `${token}:${changed ? 'updated' : 'matched'}`;
+          if (!profileNotice || (changed && profileNotice !== notice)) {
+            widget?.showToast((changed ? text.profileUpdated : text.profileMatched) + profile.name);
+            if (!profileNotice) widget?.selectProfile?.();
+            profileNotice = notice;
+          }
+        }
+      }
       if (profile || site !== 'campus') return;
     }
-    const paper = extractPaper();
-    if (!paper || removedInDocument.has(makeKey(paper)) || removedInDocument.has(paper.link)) return;
+    const buttons = new Map();
+    const paper = extractPaper(buttons);
+    if (!paper || removedInDocument.has(makeKey(paper)) || removedInDocument.has(paper.link)) return stopEmail();
+    collectEmail(paper);
 
     // Enrich only the current paper. The existing visit marker prevents a recount.
     if (trackedToken === token && !paperNeedsRefresh(paper)) {
-      if (trackedRecord) revealMetadata(paper, token);
+      if (trackedRecord) revealMissingMetadata(paper, buttons, token);
       return;
     }
 
@@ -2395,7 +2954,7 @@
     const ui = createWidget();
     ui?.refreshIfOpen();
     if (counted) ui?.showToast(text.saved + (record.title || paper.title));
-    revealMetadata(paper, token);
+    revealMissingMetadata(paper, buttons, token);
   }
 
   function scheduleTrack(delay = 120) {
@@ -2410,7 +2969,11 @@
   }
 
   function navigationChanged() {
+    matchedProfile = null;
+    profileNotice = '';
     navigationToken += 1;
+    stopEmail();
+    attemptedEmails.clear();
     clearTimeout(trackTimer);
     trackTimer = null;
     trackedToken = -1;
@@ -2450,7 +3013,7 @@
       if (widget && mutations.every((mutation) => hostContainsWidget(mutation.target))) return;
       // Before verification completes, any DOM replacement may reveal the paper.
       // Afterwards ignore unrelated page activity, e.g. ads and navigation menus.
-      if (trackedRecord) {
+      if (trackedRecord && !pendingEmail) {
         if (!mutations.some(({ target, addedNodes }) =>
           document.head?.contains(target) || (target.parentElement || target).closest?.(selector) || target.matches?.(selector) ||
           (target.nodeType === 3 && relevantText(target)) || Array.from(addedNodes).some((node) =>

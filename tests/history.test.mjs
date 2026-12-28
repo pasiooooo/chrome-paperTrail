@@ -5,9 +5,10 @@ import test from 'node:test';
 
 const code = readFileSync(new URL('../paperTrail.user.js', import.meta.url), 'utf8');
 const script = new Script(code.replace('init().catch(() => {});', `
-  widget = { refreshIfOpen() { changed(); }, showToast() {} };
+  widget = { refreshIfOpen() { changed(); }, showToast(message) { notify(message); } };
   return { trackCurrentPage, listenForHistory, loadRecords, historyDates, dateUpdates, historySections,
     venuePapers, venueLink, affiliationView, authorUnits, revealMetadata,
+    countryInfo, regionPairs, profileLinks, profileId, isEmailDisclosure, get selected() { return matchedProfile; },
     authorIndex, combinePeople, mergeByline, hasRole, person, applyNotes, addNote, extractPaper, syncAuthorProfile,
     get rows() { return records; }, get current() { return trackedRecord?.key; } };
 `));
@@ -40,6 +41,7 @@ function open({ meta = {}, states = [], graph = [], store = {}, url = 'https://w
     },
     GM_getTab:cb => cb({}), GM_saveTab() {}, GM_addValueChangeListener:(_, fn) => listen('value', fn),
     changed() { store.refreshes = (store.refreshes || 0) + 1; },
+    notify(message) { (store.notices ??= []).push(message); },
   });
   api.loadRecords(); api.listenForHistory();
   return {api, events, store, document};
@@ -193,7 +195,7 @@ test('organization and place pages combine structured and legacy data without cr
     {name:'Another Author',affiliations:['River University, London, UK']}]};
   const records = [first,other];
   const uni = api.affiliationView(records,'institution','river university');
-  assert.equal(uni.rows.length,2); assert.deepEqual(Array.from(uni.related),['London','UK']);
+  assert.equal(uni.rows.length,2); assert.deepEqual(Array.from(uni.related),['London','United Kingdom']);
   assert.deepEqual(Array.from(uni.sites),['https://river.example/']);
   const city = api.affiliationView(records,'location','London');
   assert.equal(city.rows.length,2); assert.deepEqual(Array.from(city.related),['River University','Ice Lab']);
@@ -201,7 +203,7 @@ test('organization and place pages combine structured and legacy data without cr
   assert.equal(api.affiliationView(records,'institution','River University','corresponding').rows.length,0);
   assert.equal(api.affiliationView(records,'location','London','corresponding').rows.length,1);
   const [legacy] = api.authorUnits({affiliations:['示例大学，北京市 100000，中国']});
-  assert.deepEqual(Array.from(legacy.locations,p=>p.name),['北京市','中国']);
+  assert.deepEqual(Array.from(legacy.locations,p=>p.name),['北京市','China']);
   assert.equal(api.authorUnits({affiliations:['Department of Engineering, Example University']})[0].locations.length,0);
 });
 
@@ -235,4 +237,62 @@ test('tab activation reads remote history and revisits late local fields without
   assert.equal(current.acceptedDate,'2025-01-02'); assert.deepEqual(current.authorDetails[0].emails,[email]);
   assert.equal(current.visitCount,1); assert.equal(current.lastSeenAt,original.lastSeenAt); assert.equal(store.writes,3);
   store.rows = []; events.focus(); await flush(); assert.equal(store.rows.length,0); assert.equal(store.writes,3);
+});
+
+test('duplicate publisher address formats collapse to a parent, one region and a full country name', () => {
+  const line = 'Materials Science, River Institute and G 3 Center, Example State University, University Park, PA, 16802, USA';
+  const raw = [line,line.replaceAll(',',''),line.replace('G 3','G3')].join(' ');
+  const author = { affiliations:[raw,line.replace('G 3','G')],affiliationDetails:[{raw,name:raw,locations:[{name:'University Park'},{name:'PA'},{name:'USA'}]}] };
+  const units = api.authorUnits(author);
+  assert.equal(units.length,1); const [u] = units;
+  assert.equal(u.name,'Example State University'); assert.equal(u.locality,'University Park'); assert.equal(u.postal,'16802');
+  assert.equal(u.description,'Materials Science, River Institute and G 3 Center');
+  assert.deepEqual(Array.from(u.locations,p=>p.name),['PA','United States']);
+  assert.equal(api.affiliationView([{authorDetails:[author]}],'location','USA').rows.length,1);
+  assert.equal(api.affiliationView([{authorDetails:[author]}],'location','Panama').rows.length,0);
+  const multiple = api.authorUnits({affiliations:['Department One, River University, London, UK; College of Science, Mountain University, Beijing, CHN']});
+  assert.deepEqual(Array.from(multiple,v=>v.name),['River University','Mountain University']);
+});
+
+test('ISO region pairs and country aliases give the same long English display name', () => {
+  const codes = api.regionPairs.split(/\s+/); assert.equal(new Set(codes).size,249);
+  for (const code of codes) {
+    const two = api.countryInfo(code.slice(0,2)), three = api.countryInfo(code.slice(2));
+    assert.equal(two.code,code.slice(0,2)); assert.equal(two.name,three.name);
+    assert.equal(api.countryInfo(two.name).code,two.code);
+  }
+  for (const label of ['U.S.A.','US','USA','United States of America','美国']) assert.equal(api.countryInfo(label).name,'United States');
+  assert.equal(api.countryInfo('P.R. China').name,'China'); assert.equal(api.countryInfo('UK').name,'United Kingdom');
+  assert.equal(api.countryInfo('Unknown territory'),null);
+});
+
+test('the exact ScienceDirect ID links the Scopus profile once, not a homonym or search result', async () => {
+  const sd='https://www.sciencedirect.com/author/1234567890/example';
+  const url='https://www.scopus.com/authid/detail.uri?authorId=1234567890&origin=ref';
+  assert.equal(api.profileId(sd),api.profileId(url));
+  assert.equal(api.profileId('https://www.scopus.com/pages/author/1234567890'),'scopus:1234567890');
+  for (const href of ['https://www.scopus.com/search?authorId=1234567890',url+'&authorId=999','https://unrelated.example/pages/author/1234567890']) assert.equal(api.profileId(href),'');
+  const rows = [{key:'a',visitCount:4,authorDetails:[api.person(name,{links:[sd],orcid})]}, {key:'b',authors:[name]}];
+  const graph = [{'@type':'ProfilePage',mainEntity:{'@type':'Person',name,jobTitle:'Professor',sameAs:'https://orcid.org/'+orcid}}];
+  const {api:tab,store} = open({url,graph,store:{rows:structuredClone(rows)}});
+  await tab.trackCurrentPage(); await tab.trackCurrentPage();
+  assert.equal(store.notices.length,1); assert.equal(store.writes,1); assert.equal(tab.selected.name,name);
+  assert.equal(store.rows.length,2); assert.equal(store.rows[0].visitCount,4); assert.deepEqual(store.rows[1],rows[1]);
+  const icons = tab.profileLinks(store.rows[0].authorDetails[0]);
+  assert.equal(icons.length,2); assert.equal(icons.find(p=>p.type==='orcid').identifier,orcid);
+  const scopus=icons.find(p=>p.type==='scopus'); assert.equal(scopus.identifier,'1234567890'); assert.equal(scopus.href,url.split('&')[0]);
+  graph[0].mainEntity.sameAs='https://orcid.org/0000-0000-0000-0028';
+  const conflict=open({url,graph,store:{rows}}); await conflict.api.trackCurrentPage();
+  assert.equal(conflict.store.writes,undefined); assert.equal(conflict.api.selected,null);
+});
+
+test('email automation accepts an in-page reveal control, never compose, submit or a mail link', () => {
+  const button = {textContent:'Show email', querySelector:()=>null, matches:s=>s==='button', closest:()=>null, getAttribute:()=>'',hasAttribute:()=>false};
+  assert.equal(api.isEmailDisclosure(button),true);
+  for (const textContent of ['Send email','Compose message','Share via email','Subscribe to email alerts','Show more']) {
+    assert.equal(api.isEmailDisclosure({...button,textContent}),false);
+  }
+  assert.equal(api.isEmailDisclosure({...button,form:{}}),false);
+  assert.equal(api.isEmailDisclosure({...button,matches:()=>false}),false);
+  assert.equal(api.isEmailDisclosure({...button,disabled:true}),false);
 });
