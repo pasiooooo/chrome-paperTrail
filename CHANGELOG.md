@@ -1,5 +1,6 @@
 # Changelog
 
+[0.5.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.5.0
 [0.4.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.4.0
 [0.3.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.3.0
 [0.2.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.2.0
@@ -11,6 +12,44 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.5.0] - 2026-12-28
+
+### English
+
+Browse saved papers by institution or location. Switching back to a tab checks both shared history and newly loaded article details without a page reload.
+
+#### Upgrade Notes
+
+- Update **Paper Reading Tracker** in place and reload previously open tabs once. No new permissions. Existing history, counts and language settings are preserved.
+
+#### Added
+
+- Click an institution or a place on an author page to see matching papers in your history. Follow related places and institutions, then go back to your reading position.
+- When dates are incomplete, the script can open a recognized **Show more** control in article metadata once per page visit. It first reads hidden content. Expanding a section can cause the publisher to load more data.
+
+#### Fixed
+
+- Read ScienceDirect chapter bylines and match detached author cards, profile links and email addresses using page-local references. The script does not invent missing contacts or visit profiles in the background.
+- Recheck delayed data on tab activation, page restoration and panel opening. Metadata changes and synchronization do not count as visits.
+
+### 简体中文
+
+现在能按单位和地点查看读过的论文。切回标签页时，脚本会同时检查共享历史和网页新加载的资料，无需手动刷新。
+
+#### 升级说明
+
+- 原位更新 **Paper Reading Tracker**，将已打开的标签页刷新一次。无需新增权限，保留历史、打开次数和语言设置。
+
+#### 新增
+
+- 在作者页点击单位或地点，查看历史中匹配的论文。单位和地点之间可以互相跳转，返回时恢复阅读位置。
+- 先读取已在网页中的折叠内容。日期不全时，脚本可自动点击已识别的文章信息区 **Show more**，每次进入该页最多一次。展开后，出版社网站可能自行加载更多资料。
+
+#### 修复
+
+- 支持 ScienceDirect 章节署名，根据同一页面的作者标识关联独立卡片、主页链接和邮箱。不猜测缺失的联系方式，不在后台访问个人主页。
+- 切回标签页、恢复网页或打开面板时复查延迟数据。补全资料和同步记录不增加打开次数。
 
 ## [0.4.0] - 2026-12-28
 

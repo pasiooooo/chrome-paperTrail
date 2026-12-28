@@ -7,7 +7,7 @@ const code = readFileSync(new URL('../paperTrail.user.js', import.meta.url), 'ut
 const script = new Script(code.replace('init().catch(() => {});', `
   widget = { refreshIfOpen() { changed(); }, showToast() {} };
   return { trackCurrentPage, listenForHistory, loadRecords, historyDates, dateUpdates, historySections,
-    venuePapers, venueLink,
+    venuePapers, venueLink, affiliationView, authorUnits, revealMetadata,
     authorIndex, combinePeople, mergeByline, hasRole, person, applyNotes, addNote, extractPaper, syncAuthorProfile,
     get rows() { return records; }, get current() { return trackedRecord?.key; } };
 `));
@@ -33,6 +33,7 @@ function open({ meta = {}, states = [], graph = [], store = {}, url = 'https://w
     },
   };
   const api = script.runInNewContext({
+    setTimeout(fn, ms) { events['timer'+ms] = fn; return ms; }, clearTimeout(ms) { delete events['timer'+ms]; },
     URL, location:new URL(url), document, window:{addEventListener:listen},
     GM_getValue:() => structuredClone(store.rows || []), GM_setValue:(_, rows) => {
       store.rows = structuredClone(rows); store.writes = (store.writes || 0) + 1;
@@ -41,7 +42,7 @@ function open({ meta = {}, states = [], graph = [], store = {}, url = 'https://w
     changed() { store.refreshes = (store.refreshes || 0) + 1; },
   });
   api.loadRecords(); api.listenForHistory();
-  return {api, events, store};
+  return {api, events, store, document};
 }
 const {api} = open();
 
@@ -164,4 +165,74 @@ test('a delayed DOI replaces the URL key in place and preserves this tab’s pin
   meta.citation_doi = doi;
   await api.trackCurrentPage(); assert.equal(store.rows.length,1); assert.equal(store.rows[0].visitCount,1);
   assert.equal(store.rows[0].lastSeenAt,original.lastSeenAt); assert.equal(api.current,'doi:'+doi);
+});
+
+test('chapter front matter wins over editors, related records and unrelated article data', async () => {
+  const url = 'https://www.sciencedirect.com/science/chapter/referencework/abs/pii/B0000001?via%3Dihub';
+  const states = [{chapter:{pii:'OTHER',authors:[{name:'Other Work'}]}}, {chapter:{pii:'B0000001',
+    authors:[{name:'Example First'},{givenName:'Sample',familyName:'Second',profile:{url:'/author/22/demo'},emailAddress:email}],
+    editors:[{name:'Not A Contributor'}],references:[{authors:[{name:'Other Work'}]}]}}];
+  const {api,store} = open({url,states,meta:{citation_title:'Reference chapter'}});
+  await api.trackCurrentPage();
+  const [row] = store.rows;
+  assert.deepEqual(row.authors,['Example First','Sample Second']);
+  assert.deepEqual(row.authorDetails[0].links,[]); assert.deepEqual(row.authorDetails[1].links,['https://www.sciencedirect.com/author/22/demo']);
+  assert.deepEqual(row.authorDetails[1].emails,[email]);
+  const graph = [{'@type':'Book',author:{name:'Book Author'}},{'@type':'Chapter',name:'Chapter title',creator:{name:'Chapter Author'}}];
+  const chapter = open({url,graph}).api.extractPaper();
+  assert.equal(chapter.title,'Chapter title'); assert.deepEqual(Array.from(chapter.authors),['Chapter Author']);
+});
+
+test('organization and place pages combine structured and legacy data without cross-author role matches', () => {
+  const graph = [{'@type':'Chapter', name:'Study', author:{name, affiliation:{'@id':'#unit'}}},
+    {'@type':'Organization','@id':'#unit',name:'River University',url:'https://river.example/',address:{'@id':'#address'}},
+    {'@type':'PostalAddress','@id':'#address',addressLocality:{name:'London',url:'https://city.example/'},addressCountry:'UK'}];
+  const {api} = open({graph});
+  const first = api.extractPaper();
+  const other = {authorDetails:[{name:'Co Author', affiliations:['Ice Lab, London, UK'],isCorrespondingAuthor:true},
+    {name:'Another Author',affiliations:['River University, London, UK']}]};
+  const records = [first,other];
+  const uni = api.affiliationView(records,'institution','river university');
+  assert.equal(uni.rows.length,2); assert.deepEqual(Array.from(uni.related),['London','UK']);
+  assert.deepEqual(Array.from(uni.sites),['https://river.example/']);
+  const city = api.affiliationView(records,'location','London');
+  assert.equal(city.rows.length,2); assert.deepEqual(Array.from(city.related),['River University','Ice Lab']);
+  assert.deepEqual(Array.from(city.sites),['https://city.example/']);
+  assert.equal(api.affiliationView(records,'institution','River University','corresponding').rows.length,0);
+  assert.equal(api.affiliationView(records,'location','London','corresponding').rows.length,1);
+  const [legacy] = api.authorUnits({affiliations:['示例大学，北京市 100000，中国']});
+  assert.deepEqual(Array.from(legacy.locations,p=>p.name),['北京市','中国']);
+  assert.equal(api.authorUnits({affiliations:['Department of Engineering, Example University']})[0].locations.length,0);
+});
+
+test('only a visible, scoped metadata disclosure opens, once; passive dates and form buttons skip it', () => {
+  const {api, document} = open();
+  let clicks = 0;
+  const button = {textContent:'Show more',querySelector:()=>null, getAttribute:()=>null, matches:()=>false,
+    closest:selector => selector.includes('.article-history') ? {} : null, click:()=>{ clicks++; }};
+  document.querySelectorAll = () => [button];
+  api.revealMetadata({...dates,authors:[name]},0); assert.equal(clicks,0);
+  document.hidden = true; api.revealMetadata({},0); assert.equal(clicks,0);
+  document.hidden = false; button.form = {}; api.revealMetadata({},0); assert.equal(clicks,0);
+  button.form = null; const scoped = button.closest; button.closest = () => null;
+  api.revealMetadata({},0); assert.equal(clicks,0);
+  button.closest = scoped; api.revealMetadata({},0); api.revealMetadata({},0); assert.equal(clicks,1);
+});
+
+test('tab activation reads remote history and revisits late local fields without a reload or recount', async () => {
+  const meta = {citation_title:'Study',citation_doi:doi,citation_author:name};
+  const {api,document,store,events} = open({meta});
+  await api.trackCurrentPage();
+  const original = store.rows[0];
+  const flush = async () => { events.timer0(); await new Promise(resolve=>setImmediate(resolve)); };
+  document.hidden = true; events.visibilitychange(); assert.equal(events.timer0,undefined);
+  meta.citation_accepted_date = '2025-01-02'; store.rows.push({key:'other',title:'Added elsewhere'});
+  document.hidden = false; events.visibilitychange(); events.focus(); assert.equal(api.rows.length,2);
+  await flush();
+  meta.citation_author_email = 'mailto:' + encodeURIComponent(email);
+  events.timer550(); await flush(); events.pageshow(); await flush();
+  const current = store.rows.find(row=>row.key===original.key);
+  assert.equal(current.acceptedDate,'2025-01-02'); assert.deepEqual(current.authorDetails[0].emails,[email]);
+  assert.equal(current.visitCount,1); assert.equal(current.lastSeenAt,original.lastSeenAt); assert.equal(store.writes,3);
+  store.rows = []; events.focus(); await flush(); assert.equal(store.rows.length,0); assert.equal(store.writes,3);
 });

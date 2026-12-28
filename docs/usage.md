@@ -12,7 +12,7 @@ The panel, notifications, menu, confirmation and CSV headings change together. T
 
 Open an article page and complete any verification. In **Saved papers**, click a title to follow its DOI in a new tab, or its saved webpage if there is no DOI. The close button or `Esc` closes the focused panel.
 
-Paper Trail separates **Received**, **Revised**, **Accepted**, **Available online** and **Version of record** from the general **Published** date. Dates can differ. If a collapsed section is already in the page or supported article data, you do not need to expand it. Data fetched only after interaction can be added when it appears. Revisit an article to repair a placeholder title or dates previously copied from the Received field. Metadata updates do not count as visits.
+**Received**, **Revised**, **Accepted**, **Available online** and **Version of record** are separate from the general **Published** date. A publisher may hide existing dates or only insert them after an interaction. Paper Trail first reads hidden text and supported article data. If dates are missing, it can click a recognized **Show more** in article metadata once while the tab is visible. On ScienceDirect, a missing byline can also trigger this step. The publisher may load data in response. Revisit older articles to repair placeholder titles or dates previously copied from Received.
 
 | Action for the same paper | Count |
 | --- | --- |
@@ -25,7 +25,7 @@ A DOI is normalized before matching. Two sites without a shared DOI or canonical
 
 ## Organize history
 
-Tabs running this script share history on the same browser profile. Adding, updating, deleting or clearing papers updates other tabs without a reload. A suspended tab can catch up when it resumes. The panel keeps its own view, position, expanded visits and controls. Sync does not add visits or change the last-opened time.
+Tabs in the same browser profile share history. Adding, updating, deleting or clearing records notifies other tabs. Switching back, restoring a page or opening the panel checks storage and reads the current page again. A second check after activation catches late data. The panel keeps its view, position, expanded visits and controls. Sync and metadata updates do not add visits or change the last-opened time.
 
 The **Current paper** appears once above the sorted groups in its own tab, provided it matches the selected view and role. The remaining papers keep their sort and group order.
 
@@ -43,11 +43,17 @@ Click an author to see their papers **in your history**, not a bibliography fetc
 
 **First** is the first listed author. **Corresponding** requires an explicit marker, associated note or metadata; an email alone is insufficient. **First & corresponding** requires both roles on the same author for that paper. The role filter narrows the displayed names and papers in list and venue views. In an author view, it filters that person's papers and keeps the coauthors visible.
 
-Numbered and lettered references can link an author to several affiliations. The script can read profile links and contact details from the byline, article data and author cards when they appear. A button without a link is not a profile URL.
+The script reads bylines on articles and supported ScienceDirect chapter pages, including reference work abstracts. It matches numbered and lettered affiliations, author cards, contact notes and links to individual authors. A page-local author reference is not a cross-paper identifier. If a site only supplies the link or email after you open an author card, open that card once. The script can save what appears without reloading. It never guesses a URL or email from a name.
 
 Paper Trail reads author-specific markup and structured metadata for profile links, ORCID, email and affiliations. If you visit a Google Scholar, ORCID, ResearchGate or supported university profile, the script can add aliases, position, research interests and source links to a unique match. It does not visit unrequested pages. A profile visit is not a paper open.
 
 Matching requires a checksum-valid ORCID, an exact supported personal profile identifier or an individual email plus the same full name. Names, initials, transliterations, university names and shared directories alone never link people. Conflicting identifiers or multiple possible matches stop automatic enrichment. Not all sites expose these fields, and markup can change.
+
+## Institutions and locations
+
+On an author page, click an **institution** or a city, region or country in an affiliation. Each view lists papers from your history once, even when several coauthors match. Follow the related institutions or places and use **Back** to retrace your steps. A role filter applies to the author associated with that institution or place. Website links are shown only when supplied by the source.
+
+Structured addresses and recognizable address suffixes in older text records are supported. Matching uses the displayed name, not geocoding: places with the same name may share a page. If an address cannot be separated, the affiliation remains clickable as a whole. These views reflect saved information, not a verified employment history.
 
 ## Privacy and storage
 

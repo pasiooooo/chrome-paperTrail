@@ -22,13 +22,13 @@
 
 ## Quick start
 
-1. Open a paper on a publisher's website. After any verification screen clears, look for **Saved**.
+1. Open a paper or a supported ScienceDirect book chapter. After any verification screen clears, look for **Saved**. Paper Trail may expand the article's **Show more** section once to read missing dates.
 2. Open the blue river icon. Each tab pins its current paper above the sorted list. Click a title for the DOI or saved webpage. Expand a repeated visit to see known open times.
 3. Sort by last open, count or journal. Group by publication year, journal, publisher or author. Filter by first author, corresponding author or both roles on the same byline.
-4. Click a **journal or publisher** to see its papers in your history. If the source supplies a website, open it separately. Click an author to see their [verified matches](docs/usage.md#author-profiles). Go back to resume where you left off.
+4. Click a **journal or publisher** to see its papers in your history. From an [author page](docs/usage.md#author-profiles), click an **institution or location** to explore related records. Go back to resume where you left off.
 5. New records, metadata updates and confirmed deletions appear in other open tabs automatically. **Language** follows the browser unless you select **English** or **简体中文**. Export a CSV table or the full history as JSON.
 
-When updating, approve the new `GM_addValueChangeListener` permission if prompted and reload existing tabs once. [What syncs and what stays local](docs/usage.md#organize-history)
+Update **Paper Reading Tracker** in place and reload existing tabs once. After that, switching tabs rechecks both the history and the current page. [How updates work](docs/usage.md#organize-history)
 
 Refreshing the same tab on the same day does not count as another open. A new tab or the first reload on a new local day adds a visit, not another paper. Without a DOI, the script matches normalized URLs. Chrome's built-in PDF viewer may not expose article metadata.
 
