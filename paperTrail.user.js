@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Reading Tracker
 // @namespace    local.paper-reading-tracker
-// @version      0.1.2
+// @version      0.1.3
 // @description  Automatically record opened paper pages and deduplicate them by DOI.
 // @match        *://*/*
 // @run-at       document-idle
@@ -9,6 +9,8 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
+// @grant        GM_getTab
+// @grant        GM_saveTab
 // ==/UserScript==
 
 (() => {
@@ -18,6 +20,7 @@
   const MAX_RECORDS = 5000;
   const DOI_PATTERN = /10\.\d{4,9}\/[\-._;()/:A-Z0-9]+/i;
   const NON_PAPER_HOST_PATTERN = /(^|\.)((?:x|twitter|facebook|instagram|linkedin|reddit|youtube|tiktok)\.com|threads\.net|bsky\.app)$/i;
+  const TAB_VISITS_KEY = 'paperTrail.visitDays.v1';
   const DATE_PATTERN = /(?:\d{4}[-/.]\d{1,2}(?:[-/.]\d{1,2})?|\d{1,2}\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{4}|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+\d{4})/i;
   const MONTHS = {
     jan: 1, january: 1,
@@ -35,7 +38,7 @@
   };
 
   let records = [];
-  let recordsLoaded = false;
+  const seenInDocument = new Set();
   let navigationToken = 0;
   let trackedToken = -1;
   let pendingAuthorKey = '';
@@ -379,8 +382,51 @@
     return paper.doi ? `doi:${paper.doi}` : `url:${paper.link}`;
   }
 
+  function getLocalDay(date = new Date()) {
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, '0'),
+      String(date.getDate()).padStart(2, '0'),
+    ].join('-');
+  }
+
+  async function getTabVisits() {
+    // Tampermonkey keeps this object across reloads and origins until the tab closes.
+    if (typeof GM_getTab === 'function' && typeof GM_saveTab === 'function') {
+      try {
+        const tab = await new Promise((resolve) => GM_getTab(resolve));
+        const days = tab[TAB_VISITS_KEY] ??= {};
+        return { days, save: () => GM_saveTab(tab) };
+      } catch {
+        // Fall back to the current origin's page session.
+      }
+    }
+
+    let days = {};
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(TAB_VISITS_KEY));
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) days = saved;
+    } catch {
+      // Storage can be blocked. Navigation timing still identifies reloads.
+    }
+    return { days, save: () => sessionStorage.setItem(TAB_VISITS_KEY, JSON.stringify(days)) };
+  }
+
+  function shouldCountVisit(record, previousDay, today) {
+    if (!record) return true;
+    // History changes in a live document, even after midnight, are not reloads.
+    if (seenInDocument.has(record.key)) return false;
+    if (previousDay) return previousDay !== today;
+
+    // An upgrade or discarded tab may have no marker. Only apply navigation
+    // timing to the initial document, not to a later SPA route.
+    const type = globalThis.performance?.getEntriesByType?.('navigation')?.[0]?.type;
+    if (navigationToken !== 0 || (!document.wasDiscarded && type !== 'reload' && type !== 'back_forward')) return true;
+    const last = new Date(record.lastSeenAt || record.firstSeenAt);
+    return Number.isFinite(last.getTime()) && getLocalDay(last) !== today;
+  }
+
   async function loadRecords() {
-    if (recordsLoaded) return;
     let saved = [];
     try {
       if (typeof GM_getValue === 'function') {
@@ -392,7 +438,6 @@
       saved = [];
     }
     records = Array.isArray(saved) ? saved : [];
-    recordsLoaded = true;
   }
 
   async function saveRecords() {
@@ -410,18 +455,28 @@
   }
 
   async function recordPaper(paper) {
+    const visits = await getTabVisits();
+    // Another tab may have updated the shared list since this page loaded.
     await loadRecords();
-    const now = new Date().toISOString();
+    const instant = new Date();
+    const now = instant.toISOString();
+    const today = getLocalDay(instant);
     const key = makeKey(paper);
-    let index = records.findIndex((record) => record.key === key);
+    let record = records.find((item) => item.key === key);
 
-    // If a no-DOI fallback record later gains a DOI on the same canonical page, upgrade it.
-    if (index < 0 && paper.doi) {
-      index = records.findIndex((record) => record.link === paper.link || record.sourceUrls?.includes(paper.link));
+    // Keep the same visit if a page gains a DOI or temporarily omits it.
+    if (!record) {
+      record = records.find((item) => (!item.doi || !paper.doi) &&
+        (item.link === paper.link || item.sourceUrls?.includes(paper.link)));
     }
+    const previousDay = [visits.days[key], record?.key && visits.days[record.key]]
+      .filter(Boolean)
+      .sort()
+      .pop() || '';
+    const counted = shouldCountVisit(record, previousDay, today);
 
-    if (index < 0) {
-      records.unshift({
+    if (!record) {
+      record = {
         key,
         title: paper.title,
         authors: paper.authors,
@@ -435,9 +490,9 @@
         lastSeenAt: now,
         visitCount: 1,
         evidence: paper.evidence,
-      });
+      };
+      records.unshift(record);
     } else {
-      const record = records[index];
       record.key = paper.doi ? `doi:${paper.doi}` : record.key;
       record.title = record.title || paper.title;
       record.authors = mergeAuthors(record.authors, paper.authors);
@@ -448,12 +503,24 @@
       record.link = record.doi || record.link || paper.link;
       record.sourceUrls = unique([...(record.sourceUrls || []), paper.sourceUrl, paper.link]);
       record.evidence = unique([...(record.evidence || []), ...(paper.evidence || [])]);
-      record.lastSeenAt = now;
-      record.visitCount = Number(record.visitCount || 0) + 1;
+      if (counted) {
+        record.lastSeenAt = now;
+        record.visitCount = Number(record.visitCount || 0) + 1;
+      }
     }
 
     await saveRecords();
-    return records.find((record) => record.key === (paper.doi ? `doi:${paper.doi}` : key)) || records[index];
+    seenInDocument.add(record.key);
+    const visitDay = counted ? today : previousDay || today;
+    if (visits.days[record.key] !== visitDay) {
+      visits.days[record.key] = visitDay;
+      try {
+        await visits.save();
+      } catch {
+        // The paper was saved; keep same-document deduplication without storage.
+      }
+    }
+    return { record, counted };
   }
 
   function csvEscape(value) {
@@ -615,6 +682,8 @@
     // A late byline is an update to this visit, not a second visit.
     if (trackedToken === token) {
       if (!paper.authors.length || makeKey(paper) !== pendingAuthorKey) return;
+      await loadRecords();
+      if (token !== navigationToken) return;
       const record = records.find((item) => item.key === pendingAuthorKey);
       pendingAuthorKey = '';
       if (!record || record.authors.length) return;
@@ -626,12 +695,12 @@
     }
 
     trackedToken = token;
-    const record = await recordPaper(paper);
+    const { record, counted } = await recordPaper(paper);
     if (token !== navigationToken) return;
     if (!record.authors.length && isScienceDirectArticle()) pendingAuthorKey = record.key;
     const ui = createWidget();
     ui?.refreshIfOpen();
-    ui?.showToast(`已记录：${record?.title || paper.title}`);
+    if (counted) ui?.showToast(`已记录：${record.title || paper.title}`);
   }
 
   function scheduleTrack(delay = 900) {
