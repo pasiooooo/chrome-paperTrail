@@ -1,0 +1,15 @@
+# Local reading history and browser diagnostics
+paper-reading-records*.csv
+paper-reading-records*.json
+*.har
+*.log
+.env
+.env.*
+
+# Developer tools
+node_modules/
+coverage/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
