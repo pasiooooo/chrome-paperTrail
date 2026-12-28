@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Reading Tracker
 // @namespace    local.paper-reading-tracker
-// @version      0.1.4
+// @version      0.1.5
 // @description  Automatically record opened paper pages and deduplicate them by DOI.
 // @match        *://*/*
 // @run-at       document-idle
@@ -41,7 +41,7 @@
   const seenInDocument = new Set();
   let navigationToken = 0;
   let trackedToken = -1;
-  let pendingAuthorKey = '';
+  let trackedRecord = null;
   let trackTimer = null;
   let widget = null;
 
@@ -491,13 +491,7 @@
     const now = instant.toISOString();
     const today = getLocalDay(instant);
     const key = makeKey(paper);
-    let record = records.find((item) => item.key === key);
-
-    // Keep the same visit if a page gains a DOI or temporarily omits it.
-    if (!record) {
-      record = records.find((item) => (!item.doi || !paper.doi) &&
-        (item.link === paper.link || item.sourceUrls?.includes(paper.link)));
-    }
+    let record = findRecordForPaper(paper);
     const previousDay = [visits.days[key], record?.key && visits.days[record.key]]
       .filter(Boolean)
       .sort()
@@ -703,30 +697,36 @@
     return widget;
   }
 
+  function findRecordForPaper(paper) {
+    const key = makeKey(paper);
+    return records.find((item) => item.key === key) || records.find((item) =>
+      (!item.doi || !paper.doi) && (item.link === paper.link || item.sourceUrls?.includes(paper.link))
+    );
+  }
+
+  function paperNeedsRefresh(paper) {
+    const record = findRecordForPaper(paper);
+    if (!record || record.key !== trackedRecord?.key) return false;
+    const knownAuthors = new Set(record.authors);
+    return isPlaceholderTitle(record.title) || (!record.doi && paper.doi) ||
+      paper.authors.some((name) => !knownAuthors.has(name)) ||
+      (!record.receivedDate && paper.receivedDate) ||
+      (!record.acceptedDate && paper.acceptedDate) ||
+      (!record.publishedDate && paper.publishedDate);
+  }
+
   async function trackCurrentPage(token = navigationToken) {
-    if (token !== navigationToken || (trackedToken === token && !pendingAuthorKey)) return;
+    if (token !== navigationToken) return;
     const paper = extractPaper();
     if (!paper) return;
 
-    // A late byline is an update to this visit, not a second visit.
-    if (trackedToken === token) {
-      if (!paper.authors.length || makeKey(paper) !== pendingAuthorKey) return;
-      await loadRecords();
-      if (token !== navigationToken) return;
-      const record = records.find((item) => item.key === pendingAuthorKey);
-      pendingAuthorKey = '';
-      if (!record || record.authors.length) return;
-      record.authors = paper.authors;
-      record.evidence = unique([...(record.evidence || []), 'author']);
-      await saveRecords();
-      widget?.refreshIfOpen();
-      return;
-    }
+    // Enrich only the current paper. The existing visit marker prevents a recount.
+    if (trackedToken === token && !paperNeedsRefresh(paper)) return;
 
     trackedToken = token;
     const { record, counted } = await recordPaper(paper);
     if (token !== navigationToken) return;
-    if (!record.authors.length && isScienceDirectArticle()) pendingAuthorKey = record.key;
+    trackedRecord = record;
     const ui = createWidget();
     ui?.refreshIfOpen();
     if (counted) ui?.showToast(`已记录：${record.title || paper.title}`);
@@ -743,7 +743,7 @@
   function navigationChanged() {
     navigationToken += 1;
     trackedToken = -1;
-    pendingAuthorKey = '';
+    trackedRecord = null;
     scheduleTrack(1000);
   }
 
@@ -763,6 +763,15 @@
     let observerTimer = null;
     const observer = new MutationObserver((mutations) => {
       if (widget && mutations.every((mutation) => hostContainsWidget(mutation.target))) return;
+      // Before verification completes, any DOM replacement may reveal the paper.
+      // Afterwards ignore unrelated page activity, e.g. ads and navigation menus.
+      if (trackedRecord && !(isScienceDirectArticle() && !trackedRecord.authors?.length)) {
+        const selector = 'meta, h1, time, .author-group, #author-group, script[type="application/ld+json"], [class*="history" i]';
+        if (!mutations.some(({ target, addedNodes }) =>
+          document.head?.contains(target) || (target.parentElement || target).closest?.(selector) ||
+          target.matches?.(selector) || Array.from(addedNodes).some((node) => node.matches?.(selector) || node.querySelector?.(selector))
+        )) return;
+      }
       clearTimeout(observerTimer);
       observerTimer = setTimeout(() => scheduleTrack(1000), 350);
     });
