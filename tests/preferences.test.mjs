@@ -97,3 +97,25 @@ test('an existing registry response supplies labels even without an icon; no tra
   assert.equal(api.institutionDomain({items:[localized]},institution.name,'CN',labels),'');
   assert.deepEqual(labels,{});
 });
+
+test('a legacy hit can gain its ROR website without fetching the icon again; opt-out prevents lookups', async () => {
+  const values=new Map(), urls=[];
+  const api=session(values,options=>{
+    urls.push(options.url);
+    options.onload({status:200,response:{items:[entry]}});
+  });
+  values.set(api.CREST_CACHE,[{key:'example university|US',icon:api.pennStateIcon,expires:Date.now()+60000}]);
+  values.set(api.LOGOS_KEY,false);
+  assert.equal(await api.institutionIcon(institution,true),api.pennStateIcon);
+  assert.equal(urls.length,0);
+  values.set(api.LOGOS_KEY,true);
+  assert.equal(await api.institutionIcon(institution,true),api.pennStateIcon);
+  assert.equal(values.get(api.CREST_CACHE)[0].website,'https://www.example.edu/about');
+  assert.equal(await api.institutionIcon(institution,true),api.pennStateIcon);
+  assert.deepEqual(urls.map(url=>new URL(url).hostname),['api.ror.org']);
+  for(const value of ['javascript:bad()', ['https://name','www.example.edu/'].join('@'),'file:///unknown']) {
+    const detail={};
+    assert.equal(api.institutionDomain({items:[{...entry,links:[{type:'website',value}]}]},institution.name,'US',{},detail),'');
+    assert.equal(detail.website,undefined);
+  }
+});

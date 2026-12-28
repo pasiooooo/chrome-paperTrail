@@ -4,11 +4,11 @@
 
 ## Language and appearance
 
-Click the blue river icon or select **View saved papers** under **Paper Reading Tracker** in Tampermonkey. The settings below are in this script menu, not in the history panel. The check mark indicates the active option.
+Click the blue river icon or select **View saved papers** under **Paper Reading Tracker** in Tampermonkey. Click the gear in the panel header or choose **Settings** in the script menu. These are the only two menu commands. Changes are saved immediately. **Back** or `Esc` returns to your previous view.
 
 - **Appearance**: Follow browser (default), Light or Dark. Automatic mode reacts to the browser's `prefers-color-scheme` for web content, which can differ from its toolbar theme.
 - **Language**: Follow browser (default), English or 简体中文. Chinese browser locales select Simplified Chinese, other locales select English. This also translates the menu, including the open command, notifications, confirmation prompts and CSV headings.
-- **Online school icons**: click to toggle lookups. Cached icons remain available offline.
+- **Online school icons**: turn off new icon and registry lookups. Cached results remain available offline.
 
 Preferences are saved separately from your history. Article titles, author names and JSON keys stay unchanged. The menu uses [Tampermonkey 5.0+ command IDs](https://www.tampermonkey.net/documentation.php?q=GM_registerMenuCommand).
 
@@ -31,7 +31,7 @@ A DOI is normalized before matching. Two sites without a shared DOI or canonical
 
 ## Organize history
 
-Tabs in the same browser profile share history. Adding, updating, deleting or clearing records notifies other tabs. Switching back, restoring a page or opening the panel checks storage and reads the current page again. A second check after activation catches late data. The panel keeps its view, position, expanded visits and controls. Sync and metadata updates do not add visits or change the last-opened time.
+Tabs in the same browser profile share history. Adding, updating, deleting or clearing records notifies other tabs. Returning to a tab, restoring a page or opening the panel rechecks the current paper, with a second pass for late data. This can correct a wrong date even if the old value was already a full date. It also checks the title, journal, publisher, links and byline. No need to delete the record. A year alone cannot replace a full date and a collapsed author list does not remove known authors. The panel keeps its view, position, expanded visits and controls. Rechecking does not add visits or change the last-opened time.
 
 The **Current paper** appears once above the sorted groups in its own tab, provided it matches the selected view and role. The remaining papers keep their sort and group order.
 
@@ -48,7 +48,9 @@ Click a journal or publisher on a paper or group heading to see **all papers in 
 
 Click an author to see their papers **in your history**, not a bibliography fetched from elsewhere. A name without reliable evidence shows only that byline.
 
-**First** is the first listed author. **Corresponding** requires an explicit marker, associated note or metadata; an email alone is insufficient. **First & corresponding** requires both roles on the same author for that paper. The role filter narrows the displayed names and papers in list and venue views. In an author view, it filters that person's papers and keeps the coauthors visible.
+The panel uses a blue `†` for first authors, a green `*` for corresponding authors and `†*` for both. Hover over a marked name for its full role. First credit includes the first listed author, explicitly identified co-first authors and contributors who share a clear equal-contribution note with the first author. Multiple authors can have corresponding credit. A bare symbol or email alone is not enough. Roles belong to the paper, not the person's profile.
+
+Filters and CSV include shared roles. **First & corresponding** requires both roles on the same author for that paper. In an author view, the filter narrows that person's papers and keeps coauthors visible.
 
 On supported article and ScienceDirect chapter pages, Paper Trail reads explicit byline links and contacts. If an email is missing, it tries to reveal it automatically using a recognized in-page email control for that author. It skips links to email apps, send buttons, forms and ambiguous recipients. The publisher may load data when a control opens. Addresses that require sign-in, verification or an unsupported interaction can remain missing.
 
@@ -58,15 +60,19 @@ Matching requires a checksum-valid ORCID, an exact supported personal profile id
 
 ## Institutions and locations
 
-The author page groups repeated institutions and numbers multiple affiliations. Click the top-level institution, a city or region, or the country to explore your records. Departments, additional locality details and postal codes stay plain text. The role filter applies to the associated author. **Back** restores the previous view.
+The author page groups repeated institutions and numbers multiple affiliations. Click a top-level institution, city or region, or country. Departments, other locality details and postal codes stay plain text.
+
+- **Institution** shows its website when available, locations from the recorded affiliations, scholars and papers. Websites come from supplied links, a known local site or a unique registry match, never a guessed domain.
+- **Location** links a city or region to its country, local institutions, scholars and papers. Select a name to visit that page. **Back** retraces the same path.
+- Counts beside institutions and scholars are matching papers in your history. Only authors linked to that institution or place are included. A name alone does not merge people. The role filter applies to the matching author. **Show more** adds another 12 entries to a long list.
 
 City, region, country and university names follow **Language**. For example, **NYC** becomes **New York City** or **纽约市**. In a US address, **PA, USA** becomes **Pennsylvania, United States** or **宾夕法尼亚州，美国**. Country names use ISO 3166-1 and the browser's localized names. Flags appear where supported. The script uses local aliases and can reuse English and Chinese school names from a matching ROR icon lookup. There is no translation request. Without a reliable match it keeps the original name. Switching languages leaves saved addresses, links and the selected records unchanged.
 
 ## Privacy and storage
 
 - `@match *://*/*` covers top-level HTTP(S) pages, not frames. Detection runs locally. The script has no telemetry or background profile crawler. Clicking external links contacts the destination.
-- **Online school icons** is on by default. If no local image is available, opening an author or institution view can send the school name to [ROR](https://ror.org/) (`api.ror.org`). A unique match is checked against the country when known. Only its website domain goes to Google's favicon service (`t2.gstatic.com`). The two anonymous `GM_xmlhttpRequest` calls do not include author names, email addresses, article URLs or history. Website icons are not necessarily official seals. The Penn State fallback comes from its [site icon](https://www.psu.edu/favicon.ico).
-- Up to 200 lookup results, including available school names, are cached separately from papers: 90 days for a successful icon, one day for a miss and 15 minutes for a temporary failure. Switching off online icons stops new requests without deleting cached results.
+- **Online school icons** is on by default. As a school becomes visible on an author, institution or location page, Paper Trail may send the school name to [ROR](https://ror.org/) (`api.ror.org`), without waiting for a click. It checks for a unique match and a matching country when known. Only the website domain goes to Google's favicon service (`t2.gstatic.com`). A school detail can also request a missing website for an older icon. These anonymous `GM_xmlhttpRequest` calls do not include author names, addresses, emails, article URLs or history. Each panel handles at most three school lookups at once. Website icons are not necessarily official seals. The Penn State fallback comes from its [site icon](https://www.psu.edu/favicon.ico).
+- Up to 200 lookup results, including available names and websites, are cached separately from papers: 90 days for a successful icon, one day for a miss and 15 minutes for a temporary failure. Switching off online icons stops new requests without deleting cached results.
 - `GM_getValue` / `GM_setValue` store history, profile details, icon cache and preferences. `GM_addValueChangeListener` synchronizes tabs. `GM_getTab` / `GM_saveTab` keep per-tab visit days. `GM_registerMenuCommand` provides menu actions. With only site-local storage, the fallback omits profiles and cannot share records across sites.
 - The panel uses a closed shadow DOM, not a security boundary. Open it on trusted pages. Restrict site access or disable the script in Tampermonkey and reload affected tabs to stop collection there.
 - The oldest entries by last counted visit drop off beyond 5,000. **Export CSV** includes journal, publisher, known open times (ISO timestamps), article dates and first and corresponding authors. The last column, **Received to accepted (days)**, is blank for unknown durations. **Export JSON** also includes author contacts, profile sources and URLs that may have private query parameters. Keep exports private.

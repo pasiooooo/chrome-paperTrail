@@ -7,6 +7,7 @@ const code = readFileSync(new URL('../paperTrail.user.js', import.meta.url), 'ut
 const script = new Script(code.replace('init().catch(() => {});', `
   widget = { refreshIfOpen() { changed(); }, showToast(message) { notify(message); } };
   return { trackCurrentPage, listenForHistory, loadRecords, historyDates, dateUpdates, historySections,
+    resolveCredits, creditNote,
     venuePapers, venueLink, affiliationView, authorUnits, revealMetadata,
     countryInfo, regionPairs, profileLinks, profileId, isEmailDisclosure, get selected() { return matchedProfile; },
     authorIndex, combinePeople, mergeByline, hasRole, person, applyNotes, addNote, extractPaper, syncAuthorProfile,
@@ -240,6 +241,33 @@ test('tab activation reads remote history and revisits late local fields without
   store.rows = []; events.focus(); await flush(); assert.equal(store.rows.length,0); assert.equal(store.writes,3);
 });
 
+test('activation corrects complete but stale metadata in place, without losing visits on a partial page', async () => {
+  const meta = {citation_title:'Earlier title',citation_doi:doi,citation_author:name,citation_author_email:email,
+    citation_journal_title:'Old journal',citation_journal_url:'https://old.example/',citation_publisher:'Old press',
+    citation_received:'2024-08-09',citation_accepted:'2024-12-01',citation_revised:'2024-12-01',citation_date:'2024-12-05'};
+  const {api,events,store,document} = open({meta});
+  await api.trackCurrentPage();
+  const visits = row => [row.key,row.firstSeenAt,row.lastSeenAt,row.openTimes,row.visitCount];
+  const before = visits(store.rows[0]);
+  const flush = async () => { events.timer0(); await new Promise(resolve=>setImmediate(resolve)); };
+  document.hidden = true; events.visibilitychange();
+  Object.assign(meta,{citation_title:'Corrected title',citation_received:dates.receivedDate,citation_accepted:dates.acceptedDate,
+    citation_revised:dates.revisedDate,citation_date:'2025-01-01',citation_journal_title:'New journal',
+    citation_publisher:'New press',citation_publisher_url:'https://press.example/'});
+  delete meta.citation_journal_url; delete meta.citation_author_email;
+  document.hidden = false; events.visibilitychange(); await flush();
+  const [row] = store.rows;
+  assert.deepEqual([row.title,row.receivedDate,row.acceptedDate,row.revisedDate,row.publishedDate],
+    ['Corrected title',dates.receivedDate,dates.acceptedDate,dates.revisedDate,'2025-01-01']);
+  assert.deepEqual([row.journal,row.publisher,row.publisherUrl],['New journal','New press','https://press.example/']);
+  assert.ok(!row.journalUrl); assert.deepEqual(row.authorDetails[0].emails,[email]);
+  delete meta.citation_title; delete meta.citation_publisher; delete meta.citation_author;
+  Object.assign(meta,{citation_received:'2024',citation_accepted:'2024-02-31'});
+  events.timer550(); await flush(); events.focus(); await flush();
+  assert.equal(store.writes,2); assert.equal(store.rows.length,1);
+  assert.deepEqual(store.rows[0],row); assert.deepEqual(visits(store.rows[0]),before);
+});
+
 test('duplicate publisher address formats collapse to a parent, one region and a full country name', () => {
   const line = 'Materials Science, River Institute and G 3 Center, Example State University, University Park, PA, 16802, USA';
   const raw = [line,line.replaceAll(',',''),line.replace('G 3','G3')].join(' ');
@@ -296,4 +324,84 @@ test('email automation accepts an in-page reveal control, never compose, submit 
   assert.equal(api.isEmailDisclosure({...button,form:{}}),false);
   assert.equal(api.isEmailDisclosure({...button,matches:()=>false}),false);
   assert.equal(api.isEmailDisclosure({...button,disabled:true}),false);
+});
+
+test('two first and two corresponding authors survive matching, later refresh and profile enrichment', async () => {
+  const states = [];
+  const { api,store } = open({meta:{citation_title:'Shared byline',citation_doi:doi},states});
+  const tag = (key, text, attrs, parts) => ({'#name':key, _:text, $:attrs, $$:parts});
+  const contributor = (name,ids) => tag('author',null,{},[tag('given-name',name),tag('surname','Sample'),tag('cross-ref',null,{refid:ids})]);
+  const content = [contributor('A','fn1'),contributor('B','fn1 cor1'),contributor('C','cor1'),contributor('D','fn2'),
+    tag('footnote','These authors contributed equally to this work.',{id:'fn1'}),
+    tag('footnote','Current address',{id:'fn2'}),tag('correspondence',`Corresponding authors: ${email}`,{id:'cor1'})];
+  content[1].$.orcid = orcid;
+  states.push({article:{authors:{content}}});
+  await api.trackCurrentPage(); await api.trackCurrentPage();
+  assert.equal(store.writes,1);
+  const selected = role => store.rows[0].authorDetails.filter((a,i)=>api.hasRole(a,i,role)).map(a=>a.name);
+  assert.deepEqual(selected('first'),['A Sample','B Sample']);
+  assert.deepEqual(selected('corresponding'),['B Sample','C Sample']);
+  assert.deepEqual(selected('both'),['B Sample']);
+  assert.ok(store.rows[0].authorDetails.every(p=>!p.roleNotes && !p.emails.length));
+  await api.syncAuthorProfile(api.person('B Sample',{orcid,roles:['Professor']}),0);
+  assert.deepEqual(selected('both'),['B Sample']);
+  assert.equal(store.rows[0].visitCount,1);
+});
+
+test('equal senior contributors and bare marks do not imply first or corresponding credit', () => {
+  const graph=[{'@type':'ScholarlyArticle',name:'Test',author:[{name:'A Sample'},
+    {name:'B Sample',contributedEqually:true},{name:'C Sample',contributedEqually:true}]}];
+  const {api} = open({graph});
+  const authors=()=>Array.from(api.extractPaper().authorDetails,p=>[p.isFirstAuthor,p.isCorrespondingAuthor]);
+  assert.deepEqual(authors(),[[true,false],[false,false],[false,false]]);
+  graph[0].author[0].contributedEqually=true;
+  graph[0].author[1].isCorrespondingAuthor=true;
+  graph[0].author[2].isCoCorrespondingAuthor=true;
+  assert.deepEqual(authors(),[[true,false],[true,true],[true,true]]);
+  const data={emails:[],affiliations:[]};
+  api.applyNotes(data,new Map(),['†','*']);
+  assert.deepEqual(data,{emails:[],affiliations:[]});
+});
+
+test('institution and location directories count matching bylines, not unrelated coauthors or name-only merges', () => {
+  const place='River University, London, UK';
+  const member=(id,aff=place)=>({name:'Example Scholar',orcid:id,affiliations:[aff]});
+  const rows=[{key:'one',authorDetails:[member(orcid),{name:'Unrelated',affiliations:['Outside Lab, Paris, France']}]},
+    {key:'two',authorDetails:[member(orcid),member('', 'Ice Academy, London, UK')]},
+    {key:'three',authorDetails:[{...member(''),isCorrespondingAuthor:true}]}];
+  const unit=api.affiliationView(rows,'institution','River University');
+  assert.equal(unit.addresses.length,1); assert.equal(unit.scholars.length,2);
+  assert.deepEqual(Array.from(unit.scholars,p=>[p.row.key,p.count]),[['one',2],['three',1]]);
+  const city=api.affiliationView(rows,'location','London');
+  assert.equal(city.parent.label,'United Kingdom'); assert.equal(city.scholars.length,3);
+  assert.deepEqual(Array.from(city.related,p=>[p.label,p.count]),[['River University',3],['Ice Academy',1]]);
+  const filtered=api.affiliationView(rows,'location','London','corresponding');
+  assert.deepEqual(Array.from(filtered.scholars,p=>p.row.key),['three']);
+  assert.deepEqual(Array.from(filtered.related,p=>p.label),['River University']);
+});
+
+test('corrected bylines move roles without erasing other roles on an incomplete refresh', () => {
+  const a={name:'A Sample',isCorrespondingAuthor:true};
+  const b={name:'B Sample'};
+  const old={authorDetails:[a,b]};
+  const corrected=api.mergeByline(old,{authorDetails:[{...b,isCorrespondingAuthor:true},{...a,isCorrespondingAuthor:false}]});
+  assert.deepEqual(Array.from(corrected,p=>[p.name,p.isFirstAuthor,p.isCorrespondingAuthor]),[['B Sample',true,true],['A Sample',false,false]]);
+  const partial=api.mergeByline({authorDetails:corrected},{authorDetails:[b]});
+  assert.equal(partial.length,2); assert.equal(partial[0].isCorrespondingAuthor,true);
+});
+
+test('publisher notes support named and ordinal groups, without name-only guesses for homonyms', () => {
+  const read=(names,phrase,corresponding=false)=>{
+    const authors=names.map((name,i)=>({...api.person(name),isFirstAuthor:i===0}));
+    const notes=new Map([['fn1',api.creditNote(phrase,corresponding)]]);
+    return api.resolveCredits(authors,notes).filter(p=>corresponding?p.isCorrespondingAuthor:p.isFirstAuthor).map(p=>p.name);
+  };
+  const names=['甲甲','乙乙','丙丙'];
+  assert.deepEqual(read(names,'甲甲、乙乙为共同第一作者'),names.slice(0,2));
+  assert.deepEqual(read(names,'前两位作者贡献相同'),names.slice(0,2));
+  assert.deepEqual(read(names,'通讯作者：乙乙和丙丙',true),names.slice(1));
+  const authors=['A Sample','B Example','C Example'];
+  assert.deepEqual(read(authors,'The first two authors contributed equally.'),authors.slice(0,2));
+  assert.deepEqual(read(authors,'B Example and C Example contributed equally.'),authors.slice(0,1));
+  assert.deepEqual(read(['A Sample','B Example','B Example'],'A Sample and B Example are co-first authors.'),['A Sample']);
 });

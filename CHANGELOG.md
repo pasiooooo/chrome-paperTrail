@@ -1,5 +1,6 @@
 # Changelog
 
+[0.8.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.8.0
 [0.7.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.7.0
 [0.6.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.6.0
 [0.5.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.5.0
@@ -14,6 +15,46 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.8.0] - 2026-12-28
+
+### English
+
+Return to a paper to correct stale dates and metadata without deleting the record or losing its visit history.
+
+#### Upgrade Notes
+
+Update **Paper Reading Tracker** in place and reload open tabs once. Existing records and settings are retained. No new permissions are required. Only papers you revisit are rechecked.
+
+#### Improved
+
+- The current paper is compared with the saved record when you return to its tab. Complete dates can replace wrong dates. An incomplete date or a collapsed byline will not erase more complete information.
+- Open **Settings** from the panel gear or Tampermonkey. The script menu now contains only **View saved papers** and **Settings**.
+- Blue `†` and green `*` identify first and corresponding authors. The panel, filters and CSV include co-first and co-corresponding authors when the publisher provides clear evidence. Hover for the full role.
+- Institution pages show available website links, locations, scholars and papers. Location pages link to local institutions and scholars. Long lists load in batches.
+
+#### Privacy
+
+When online icons are enabled, visible schools can trigger the existing anonymous school-name lookup with ROR and website-domain lookup with Google, including on location pages. Disable new lookups in **Settings**.
+
+### 简体中文
+
+切回论文页即可纠正旧日期和资料，不必删除记录，也不会丢失访问历史。
+
+#### 升级说明
+
+原位更新 **Paper Reading Tracker**，刷新已打开的标签页一次。保留历史和设置，不新增权限。只复查你重新访问的论文。
+
+#### 改进
+
+- 切回标签页时自动比对当前论文与已存记录。完整日期可以替换旧错值，残缺日期或折叠的署名不会清除更完整的资料。
+- 点击面板齿轮或从 Tampermonkey 进入“设置”。脚本菜单只保留“查看已记录论文”和“设置”。
+- 蓝底 `†` 表示第一作者，绿底 `*` 表示通讯作者。出版方提供明确证据时，面板、筛选和 CSV 均包含共同一作和共同通讯。悬停可看完整角色。
+- 单位页展示可用的官网链接、所在地、学者及论文。地点页可进入当地单位和学者资料。长名单分批显示。
+
+#### 隐私
+
+开启在线校徽时，学校进入可见区域即可触发现有匿名查询，地点页也适用。仅向 ROR 查询学校名，向 Google 查询官网域名对应的图标。可在“设置”关闭新查询。
 
 ## [0.7.0] - 2026-12-28
 
