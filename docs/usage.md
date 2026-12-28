@@ -9,6 +9,7 @@ On a supported paper page, click the blue river icon or select **View saved pape
 - **Appearance**: Follow browser (default), Light or Dark. Automatic mode reacts to the browser's `prefers-color-scheme` for web content, which can differ from its toolbar theme.
 - **Language**: Follow browser (default), English or 简体中文. Chinese browser locales select Simplified Chinese, other locales select English. This also translates the menu, including the open command, notifications, confirmation prompts and CSV headings.
 - **Online school icons**: turn off new icon and registry lookups. Cached results remain available offline.
+- **[Zotero lookup](#zotero-lookup)**: My Library (default), My Library and groups, or Off.
 
 Preferences are saved separately from your history. Article titles, author names and JSON keys stay unchanged. The menu uses [Tampermonkey 5.0+ command IDs](https://www.tampermonkey.net/documentation.php?q=GM_registerMenuCommand).
 
@@ -30,6 +31,16 @@ Some sites hide dates or insert them only after an interaction. Paper Trail firs
 | Open a new tab, including after closing the old one | +1 |
 
 A DOI is normalized before matching. Two sites without a shared DOI or canonical URL may produce separate entries. A PDF link alone is not a recorded visit. Open the publisher's article page if a PDF viewer does not expose metadata.
+
+## Zotero lookup
+
+1. Run Zotero Desktop on this computer. In Zotero, enable **Allow other applications on this computer to communicate with Zotero** (local API) under **Settings → Advanced**. If Tampermonkey prompts during an update, allow `127.0.0.1` for this feature and reload the paper tab.
+2. Open a supported article. **Saved** means Paper Trail recorded a visit. Only a red **Z** beside the blue river icon or the pinned title means Zotero returned a match. Click the **Z** to select the item in Zotero. Chrome may ask you to allow opening `zotero://` links. Zotero must be installed as the handler.
+3. After saving a paper in Zotero, return to the article. To bypass the short cache, choose **Gear → Zotero lookup → Check now**. Choose **My Library and groups** to search groups after the personal library, or **Off** to stop checks and remove the links.
+
+Paper Trail looks for the full DOI first and can also match the normalized canonical or current page URL. A conflicting DOI rules out a URL match. Titles, citations, notes, attachments and deleted items alone never qualify. Only the current article is checked, not the rest of the history or the library tab.
+
+**No red Z?** Check the status under the gear. **No exact match** only applies to the selected libraries and available identifiers. If the search is incomplete, Zotero is unreachable or local access is disabled, the result is unknown. Check the desktop app and its local API setting, then try **Check now** again.
 
 ## Library tab
 
@@ -81,6 +92,7 @@ Local names distinguish campuses such as China University of Mining and Technolo
 ## Privacy and storage
 
 - Tampermonkey first matches academic sites, university domains and paper or profile paths, then the script checks the route, citations and structured data. A site outside these URL rules is not scanned, so unusual URLs can be missed. Only top-level pages run the script. There is no telemetry or background profile crawler.
+- **Zotero lookup** uses anonymous, read-only requests to `http://127.0.0.1:23119/api/`. Search terms are the current paper’s DOI or the URL host and path, not URL query parameters, fragments, titles, authors or your reading list. Group mode also requests the local group list. Candidate data is compared in the tab. No Zotero item key goes into history or exports. No cloud API, account credentials, API key or write access is used. The script never starts Zotero automatically.
 - **Online school icons** is on by default. As a school becomes visible on an author, institution or location page, Paper Trail may send the school name to [ROR](https://ror.org/) (`api.ror.org`), without waiting for a click. It checks for a unique match and a matching country when known. Only the website domain goes to Google's favicon service (`t2.gstatic.com`). A school detail can also request a missing website for an older icon. These anonymous `GM_xmlhttpRequest` calls do not include author names, addresses, emails, article URLs or history. Each panel handles at most three school lookups at once. Website icons are not necessarily official seals. The Penn State fallback comes from its [site icon](https://www.psu.edu/favicon.ico).
 - Local site icons for Hong Kong Polytechnic University and [Tongji University](https://www.tongji.edu.cn/images/favicon.png) also remain available with online lookups disabled.
 - Up to 200 lookup results, including available names and websites, are cached separately from papers: 90 days for a successful icon, one day for a miss and 15 minutes for a temporary failure. Switching off online icons stops new requests without deleting cached results.

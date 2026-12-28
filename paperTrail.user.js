@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.9.0
+// @version      0.10.0
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
@@ -27,6 +27,7 @@
 // @grant        GM_xmlhttpRequest
 // @connect      api.ror.org
 // @connect      t2.gstatic.com
+// @connect      127.0.0.1
 // ==/UserScript==
 
 (() => {
@@ -67,6 +68,7 @@
   let trackedToken = -1;
   let trackedRecord = null;
   let currentPaper = null;
+  let zoteroCheck = null;
   let trackTimer = null;
   let revealToken = -1;
   const attemptedEmails = new Set();
@@ -370,7 +372,7 @@
 
     for (const value of metadataValues) {
       const doi = normalizeDoi(value);
-      if (doi) return doi;
+      if (doi) return { doi, lookupDoi: zoteroDoi(value) };
     }
 
     // Only inspect URLs that identify the current page as a DOI page. Do not
@@ -383,13 +385,13 @@
           DOI_PATTERN.test(url.pathname);
         if (!isDoiUrl) continue;
         const doi = normalizeDoi(value);
-        if (doi) return doi;
+        if (doi) return { doi, lookupDoi: zoteroDoi(url.pathname.match(/10\.\d{4,9}\/.+$/i)?.[0]) };
       } catch {
         // Ignore malformed canonical URLs.
       }
     }
 
-    return '';
+    return { doi: '' };
   }
 
   function isScienceDirectArticle() {
@@ -1890,7 +1892,7 @@
     const articleTitle = extractTitle(jsonLd);
     const title = articleTitle || cleanText(document.title);
     if (isPlaceholderTitle(title)) return null;
-    const doi = extractDoi(jsonLd, canonicalUrl);
+    const { doi, lookupDoi } = extractDoi(jsonLd, canonicalUrl);
     const embedded = articleState(doi);
     const authorDetails = extractByline(jsonLd, jsonLdItems, embedded, emailButtons);
     const authors = authorDetails.map((a) => a.name);
@@ -1951,6 +1953,7 @@
       ...publicationInfo(jsonLd, jsonLdItems),
       ...dates,
       doi,
+      lookupDoi,
       link: canonicalUrl,
       sourceUrl: normalizeUrl(location.href),
       evidence,
@@ -2044,6 +2047,12 @@
         for (const link of values(trackedRecord.sourceUrls)) removedInDocument.add(link);
       }
       trackedRecord = latest || null;
+      if (!trackedRecord) resetZotero();
+      else if (currentPaper.doi !== trackedRecord.doi) {
+        currentPaper.doi = trackedRecord.doi;
+        currentPaper.lookupDoi = undefined;
+        refreshZotero();
+      }
     }
     widget?.refreshIfOpen();
   }
@@ -2057,7 +2066,10 @@
     if (document.hidden || document.prerendering || (!routeActive && !libraryMode)) return;
     // Storage events and publisher DOM updates are independent. Read both on return.
     catchUp();
-    if (!libraryMode) scheduleTrack(0);
+    if (!libraryMode) {
+      refreshZotero();
+      scheduleTrack(0);
+    }
   }
 
   function listenForHistory() {
@@ -2081,7 +2093,10 @@
     const activate = (event) => {
       if (event?.persisted || event?.type === 'resume') pageDirty = true;
       clearTimeout(settled);
-      if (document.hidden) return;
+      if (document.hidden) {
+        if (zoteroCheck?.pending) resetZotero();
+        return;
+      }
       refreshVisiblePage();
       if (libraryMode || !routeActive || (pageObserver && !pageDirty && trackedRecord)) return;
       const token = navigationToken;
@@ -2186,12 +2201,19 @@
   const LANGUAGE_KEY = 'paperTrail.language';
   const THEME_KEY = 'paperTrail.appearance';
   const LOGOS_KEY = 'paperTrail.onlineLogos';
+  const ZOTERO_KEY = 'paperTrail.zoteroScope';
   const CREST_CACHE = 'paperTrail.institutionIcons.v1';
   const crestRequests = new Map();
   const messages = {
     en: {
       open: 'View saved papers', heading: 'Saved papers', close: 'Close', language: 'Language', auto: 'Follow browser',
       appearance: 'Appearance', light: 'Light', dark: 'Dark', onlineIcons: 'Online school icons', enabled: 'On', disabled: 'Off',
+      zoteroScope: 'Zotero lookup', zoteroPersonal: 'My Library', zoteroGroups: 'My Library and groups', zoteroOff: 'Off',
+      zoteroOpen: 'Saved in Zotero · Open item', zoteroRefresh: 'Check now',
+      zoteroHelp: 'Read-only on this computer. Keep Zotero open and enable the local API in Settings → Advanced.',
+      zoteroStates: { idle: 'Open a paper to check it.', checking: 'Checking Zotero…', matched: 'Saved in Zotero',
+        missing: 'No exact match in the selected libraries.', unavailable: 'Cannot reach Zotero on this computer.',
+        denied: 'Enable the local API in Zotero.', incomplete: 'Search incomplete. Try again.' },
       settings: 'Settings', iconPrivacy: 'Look up school names with ROR and website icons with Google. Cached results stay available when off.',
       maximize: 'Open library in a new tab', library: 'Library', explore: 'Browse by', local: 'Stored locally',
       panes: { papers: 'All papers', revisited: 'Opened again', author: 'Scholars', institution: 'Institutions', location: 'Locations', journal: 'Journals', publisher: 'Publishers', settings: 'Settings' },
@@ -2226,6 +2248,12 @@
       open: '查看已记录论文', heading: '已记录论文', close: '关闭', language: '语言', auto: '跟随浏览器',
       appearance: '外观', light: '浅色', dark: '深色', onlineIcons: '在线校徽', enabled: '开启', disabled: '关闭',
       settings: '设置', iconPrivacy: '向 ROR 查询学校名，向 Google 查询官网图标。关闭后仍可使用已有缓存。',
+      zoteroScope: 'Zotero 核对', zoteroPersonal: '个人库', zoteroGroups: '个人库和群组库', zoteroOff: '关闭',
+      zoteroOpen: '已存入 Zotero · 打开对应条目', zoteroRefresh: '立即核对',
+      zoteroHelp: '仅在本机只读核对。请保持 Zotero 运行，并在 Zotero 的“设置 → 高级”中启用本地 API。',
+      zoteroStates: { idle: '打开论文后核对当前条目。', checking: '正在核对 Zotero…', matched: '已存入 Zotero',
+        missing: '所选文献库中未找到精确匹配。', unavailable: '无法连接本机 Zotero。',
+        denied: '请在 Zotero 中启用本地 API。', incomplete: '核对未完成，请重试。' },
       byPapers: '论文数从多到少', byName: '名称顺序', byVisit: '最近打开优先', columnPapers: '论文数', noEntries: '这个分类还没有记录。',
       maximize: '在新标签页打开论文库', library: '论文库', explore: '浏览', local: '保存在本机',
       panes: { papers: '全部论文', revisited: '多次打开', author: '学者', institution: '单位', location: '地点', journal: '期刊', publisher: '出版社', settings: '设置' },
@@ -2286,6 +2314,175 @@
 
   function resolveTheme(mode, browserDark) {
     return mode === 'auto' ? (browserDark ? 'dark' : 'light') : mode;
+  }
+
+  // Read only the current paper. No library snapshots, item keys or credentials in history.
+  const zoteroAPI = 'http://127.0.0.1:23119/api/';
+  function zoteroScope() {
+    try {
+      const value = GM_getValue(ZOTERO_KEY, 'personal');
+      return value === 'personal' || value === 'groups' ? value : 'off';
+    } catch { return 'off'; }
+  }
+
+  // Keep historical keys stable, but require the entire identifier for Zotero.
+  // In particular, a closing parenthesis can be part of the DOI suffix.
+  function zoteroDoi(value) {
+    if (typeof value !== 'string') return '';
+    let doi = value.trim().replace(/^doi:\s*/i, '');
+    if (/^https?:\/\/(?:dx\.)?doi\.org\//i.test(doi)) {
+      try { doi = decodeURIComponent(new URL(doi).pathname.slice(1)); }
+      catch { return ''; }
+    }
+    return /^10\.\d{4,9}\/[-._;()/:+a-z0-9]+$/i.test(doi) ? doi.toLowerCase() : '';
+  }
+
+  function zoteroURL(value) {
+    if (typeof value !== 'string' || !/^https?:\/\//i.test(value) || !webLink(value)) return '';
+    const url = new URL(normalizeUrl(value));
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^(?:via|session(?:id)?|access_token|token|signature|expires|x-amz-.*)$/i.test(key)) url.searchParams.delete(key);
+    }
+    url.searchParams.sort();
+    if (url.pathname === '/' && !url.search) return '';
+    return url.host + (url.pathname.replace(/\/$/, '') || '/') + url.search;
+  }
+
+  function zoteroTarget(paper) {
+    const doi = paper.lookupDoi ?? zoteroDoi(paper.doi);
+    const urls = unique([paper.link, paper.sourceUrl].map(zoteroURL));
+    // Query just the host/path, never query strings, fragments, titles or author details.
+    const paths = urls.map((url) => url.split('?')[0]).filter((path) => path.includes('/') && path.length <= 500);
+    return { doi, urls, queries: unique([doi, ...paths]) };
+  }
+
+  function zoteroMatch(items, target, groupID = '', best = { score: 0, href: '' }) {
+    if (groupID && !/^[1-9]\d*$/.test(groupID)) return best;
+    for (const item of items) {
+      const data = item?.data;
+      if (!data?.itemType || data.deleted || item.deleted || data.parentItem ||
+          ['attachment', 'annotation', 'note'].includes(data.itemType)) continue;
+      if (item.library?.type && item.library.type !== (groupID ? 'group' : 'user')) continue;
+      if (groupID && item.library?.id && String(item.library.id) !== groupID) continue;
+      const key = item.key || data.key;
+      if (typeof key !== 'string' || !/^[A-Z0-9]{8}$/.test(key) || (data.key && data.key !== key)) continue;
+      const identifier = data.DOI || data.extra?.match?.(/^DOI:[ \t]*(.+)$/im)?.[1] ||
+        (/^https?:\/\/(?:dx\.)?doi\.org\//i.test(data.url) ? data.url : '');
+      const doi = zoteroDoi(identifier);
+      if (identifier && target.doi && doi !== target.doi) continue;
+      const sameURL = target.urls.includes(zoteroURL(data.url));
+      const score = (doi && target.doi === doi ? 2 : 0) + Number(sameURL);
+      // Results are sorted newest first. For duplicates prefer DOI + URL, then DOI, then URL.
+      if (score <= best.score) continue;
+      best = { score, href: `zotero://select/${groupID ? 'groups/' + groupID : 'library'}/items/${key}` };
+    }
+    return best;
+  }
+
+  function zoteroGet(check, path) {
+    return new Promise((resolve, reject) => {
+      const remaining = check.deadline - Date.now();
+      if (remaining <= 0 || check.cancelled) return reject(new Error('unavailable'));
+      let handle, done = false;
+      const finish = (error, value) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        check.abort = null;
+        if (error) reject(new Error(error));
+        else resolve(value);
+      };
+      const abort = () => { finish('unavailable'); handle?.abort?.(); };
+      const timer = setTimeout(abort, Math.min(3500, remaining));
+      check.abort = abort;
+      const fail = () => finish('unavailable');
+      try {
+        handle = GM_xmlhttpRequest({
+          method: 'GET', url: zoteroAPI + path, responseType: 'json', anonymous: true, redirect: 'error', nocache: true,
+          headers: { 'Zotero-API-Version': '3', 'Zotero-Allowed-Request': 'true', Accept: 'application/json' },
+          onerror: fail, onabort: fail, ontimeout: fail,
+          onload(result) {
+            if (result.status === 403) return finish('denied');
+            if (result.status !== 200 || !Array.isArray(result.response) ||
+                (result.finalUrl && !result.finalUrl.startsWith(zoteroAPI))) return fail();
+            const total = Number(result.responseHeaders?.match(/^Total-Results:\s*(\d+)/im)?.[1]);
+            finish(null, { rows: result.response, total });
+          },
+        });
+      } catch { fail(); }
+    });
+  }
+
+  async function findZoteroItem(check, target, scope) {
+    const lookup = async (group = '') => {
+      const library = group ? `groups/${group}` : 'users/0';
+      for (const query of target.queries) {
+        const base = `${library}/items/top?format=json&include=data&qmode=fields&q=${encodeURIComponent(query)}&sort=dateModified&direction=desc&limit=50`;
+        let best;
+        for (let start = 0; ; start += 50) {
+          const { rows, total } = await zoteroGet(check, `${base}&start=${start}`);
+          best = zoteroMatch(rows, target, group, best);
+          if (best.score === (target.doi ? 3 : 1)) return best.href;
+          if (rows.length < 50 || start + rows.length >= total || start >= 100) {
+            if (best.href) return best.href;
+            if (start + rows.length < total || (rows.length === 50 && !Number.isFinite(total))) throw new Error('incomplete');
+            break;
+          }
+        }
+      }
+      return '';
+    };
+    const personal = await lookup();
+    if (personal || scope !== 'groups') return personal;
+    const { rows, total } = await zoteroGet(check, 'users/0/groups?limit=100');
+    for (const group of rows) {
+      const id = String(group?.id ?? group?.data?.id ?? '');
+      if (!/^[1-9]\d*$/.test(id)) continue;
+      const href = await lookup(id);
+      if (href) return href;
+    }
+    if (total > rows.length) throw new Error('incomplete');
+    return '';
+  }
+
+  function resetZotero() {
+    if (!zoteroCheck) return;
+    zoteroCheck.cancelled = true;
+    zoteroCheck.abort?.();
+    zoteroCheck = null;
+    widget?.syncZotero?.();
+  }
+
+  function refreshZotero(force = false) {
+    if (libraryMode || !routeActive || !trackedRecord || !currentPaper || document.hidden || document.prerendering ||
+        typeof GM_xmlhttpRequest !== 'function') return;
+    const scope = zoteroScope();
+    if (scope === 'off') return resetZotero();
+    const target = zoteroTarget(currentPaper);
+    if (!target.queries.length) return resetZotero();
+    const token = navigationToken;
+    const id = JSON.stringify([token, trackedRecord.key, scope, target.doi, target.urls]);
+    const previous = zoteroCheck;
+    if (previous?.id === id) {
+      if (previous.pending) return previous.pending;
+      if (!force && Date.now() < previous.expires) return;
+    } else resetZotero();
+    const check = { id, recordKey: trackedRecord.key, deadline: Date.now() + 7000, status: 'checking', href: previous?.id === id ? previous.href : '' };
+    zoteroCheck = check;
+    widget?.syncZotero?.();
+    check.pending = findZoteroItem(check, target, scope).then((href) => {
+      check.href = href;
+      check.status = href ? 'matched' : 'missing';
+    }).catch((error) => {
+      check.href = '';
+      check.status = ['denied', 'incomplete'].includes(error.message) ? error.message : 'unavailable';
+    }).finally(() => {
+      if (zoteroCheck !== check || token !== navigationToken || check.cancelled) return;
+      check.pending = null;
+      check.expires = Date.now() + (check.status === 'missing' ? 2000 : check.href ? 10000 : 15000);
+      widget?.syncZotero?.();
+    });
+    return check.pending;
   }
 
   function onlineLogos() {
@@ -2588,7 +2785,7 @@
     }
     for (const row of removed) {
       removedInDocument.add(row.key);
-      if (row.key === trackedRecord?.key) trackedRecord = null;
+      if (row.key === trackedRecord?.key) { trackedRecord = null; resetZotero(); }
       for (const url of values(row.sourceUrls)) removedInDocument.add(url);
     }
   }
@@ -2778,6 +2975,14 @@
         .meta { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.65; font-variant-numeric: tabular-nums; white-space: pre-line; }
         .empty { padding: 30px 8px; color: var(--muted); text-align: center; }
         .toast { right: 72px; max-width: min(420px, 100vw - 90px); padding: 10px 14px; border-radius: 10px; background: var(--toast); color: var(--toast-text); box-shadow: 0 4px 16px #10264230; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+        .zotero-link { display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none; background: var(--surface); border-radius: 8px; text-decoration: none; }
+        .zotero-link svg { width: 22px; height: 22px; }
+        .zotero-link:hover { background: var(--hover); }
+        .zotero-floating { position: fixed; z-index: 2147483647; right: 68px; bottom: 21px; width: 36px; height: 36px; border-radius: 11px; border: 1px solid var(--line); box-shadow: 0 2px 8px #10264226; }
+        .zotero-floating ~ .toast { right: 116px; max-width: min(420px, 100vw - 134px); }
+        .zotero-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-basis: 100%; color: var(--muted); font-weight: 400; font-size: 13px; }
+        .zotero-status button { flex: none; }
+        .zotero-status button:disabled { opacity: .6; cursor: default; }
         .browse-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 18px 12px; border-bottom: 1px solid var(--line); }
         .browse-controls .role-control { margin-left: auto; }
         .browse-controls label { gap: 4px; }
@@ -3019,6 +3224,16 @@
           <label class="setting"><span data-label="appearance"></span><select id="preference-theme"><option value="auto" data-label="auto"></option><option value="light" data-label="light"></option><option value="dark" data-label="dark"></option></select></label>
           <label class="setting"><span data-label="language"></span><select id="preference-language"><option value="auto" data-label="auto"></option><option value="zh">简体中文</option><option value="en">English</option></select></label>
           <label class="setting"><span data-label="onlineIcons"></span><input id="preference-icons" type="checkbox" aria-describedby="icon-privacy"><small id="icon-privacy" data-label="iconPrivacy"></small></label>
+          <div class="setting">
+            <label for="preference-zotero" data-label="zoteroScope"></label>
+            <select id="preference-zotero" aria-describedby="zotero-help">
+              <option value="personal" data-label="zoteroPersonal"></option>
+              <option value="groups" data-label="zoteroGroups"></option>
+              <option value="off" data-label="zoteroOff"></option>
+            </select>
+            <small id="zotero-help" data-label="zoteroHelp"></small>
+            <div class="zotero-status"><span role="status"></span><button type="button" data-label="zoteroRefresh"></button></div>
+          </div>
         </section>
         <div class="browse-controls">
           <label><span data-label="sort"></span><select class="sort"><option value="recent" data-label="recent"></option><option value="count" data-label="count"></option><option value="processing" data-label="processing"></option><option value="journal" data-label="journal"></option></select></label>
@@ -3141,6 +3356,9 @@
     const themeChoice = shadow.querySelector('#preference-theme');
     const languageChoice = shadow.querySelector('#preference-language');
     const iconChoice = shadow.querySelector('#preference-icons');
+    const zoteroChoice = shadow.querySelector('#preference-zotero');
+    const zoteroStatus = shadow.querySelector('.zotero-status');
+    const zoteroRefresh = zoteroStatus.querySelector('button');
     let settingsState = null;
     const menuItems = new Map();
     const browserTheme = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -3161,6 +3379,39 @@
       if (content) node.textContent = content;
       return node;
     };
+    // Native protocol links require a click. Never open a URI returned by a server.
+    function setZoteroLink(parent, before, floating = false) {
+      const selector = floating ? '.zotero-floating' : '.zotero-inline';
+      let link = parent.querySelector(selector);
+      if (!zoteroCheck?.href || zoteroCheck.recordKey !== trackedRecord?.key || libraryMode) {
+        link?.remove();
+        return;
+      }
+      if (!link) {
+        link = el('a', `zotero-link ${selector.slice(1)}`);
+        link.rel = 'noopener noreferrer';
+        link.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="5" fill="#cc2936"/><path fill="white" d="M5.7 5.1h12.6V8L10 16.1h8.3v2.8H5.7v-2.8L14 7.9H5.7z"/></svg>';
+        parent.insertBefore(link, before);
+      }
+      link.href = zoteroCheck.href;
+      link.title = text.zoteroOpen;
+      link.setAttribute('aria-label', text.zoteroOpen);
+    }
+
+    function syncZotero() {
+      const off = zoteroChoice.value === 'off';
+      const status = zoteroCheck?.status || 'idle';
+      zoteroStatus.classList.toggle('hidden', off || libraryMode);
+      zoteroStatus.querySelector('span').textContent = text.zoteroStates[status];
+      zoteroRefresh.disabled = !trackedRecord || !currentPaper || off || status === 'checking' || typeof GM_xmlhttpRequest !== 'function';
+      if (libraryMode) return;
+      setZoteroLink(shadow, panel, true);
+      for (const pin of list.querySelectorAll('.record .pinned')) {
+        const line = pin.parentElement.querySelector('.title-line');
+        setZoteroLink(line, line.querySelector('.delete-button'));
+      }
+    }
+
     const external = (href, label) => {
       if (!href) return el('span', '', label);
       const link = el('a', '', label);
@@ -3379,6 +3630,7 @@
       remove.setAttribute('aria-label', `${text.delete}: ${row.title || text.untitled}`);
       remove.innerHTML = '<svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M7 5V3h6v2M5 5l1 12h8l1-12M8.5 8v6m3-6v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
       line.append(title, remove);
+      if (trackedRecord?.key === row.key) setZoteroLink(line, remove);
       const byline = el('div', 'author-row');
       const authors = displayAuthors(row);
       const sharedFirst = authors.some((author, i) => i > 0 && hasRole(author, i, 'first'));
@@ -3844,9 +4096,12 @@
         else if (typeof GM_setValue === 'function') GM_setValue(key, value);
         else localStorage.setItem(key, value);
         syncSettings();
-      } catch { widget.showToast(text.preferenceError); }
+      } catch {
+        if (key === ZOTERO_KEY) zoteroChoice.value = zoteroScope();
+        widget.showToast(text.preferenceError);
+      }
     }
-    let lastOnline;
+    let lastOnline, lastZoteroScope;
     function syncSettings() {
       const choice = readLanguage();
       const locale = resolveLanguage(choice);
@@ -3863,6 +4118,15 @@
       languageChoice.value = choice;
       iconChoice.checked = online;
       iconChoice.disabled = typeof GM_getValue !== 'function' || typeof GM_setValue !== 'function';
+      const scope = zoteroScope();
+      zoteroChoice.value = scope;
+      zoteroChoice.disabled = iconChoice.disabled || typeof GM_xmlhttpRequest !== 'function';
+      if (lastZoteroScope !== scope) {
+        lastZoteroScope = scope;
+        resetZotero();
+        if (scope !== 'off') refreshZotero(true);
+      }
+      syncZotero();
       if (!online) crestRequests.clear();
       const iconsChanged = online !== lastOnline;
       lastOnline = online;
@@ -3889,7 +4153,7 @@
     window.addEventListener('focus', syncSettings);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSettings(); });
     if (typeof GM_addValueChangeListener === 'function' && typeof GM_registerMenuCommand === 'function') {
-      for (const key of [LANGUAGE_KEY, THEME_KEY, LOGOS_KEY]) {
+      for (const key of [LANGUAGE_KEY, THEME_KEY, LOGOS_KEY, ZOTERO_KEY]) {
         try { GM_addValueChangeListener(key, (_key, _old, _next, remote) => { if (remote) syncSettings(); }); }
         catch { /* Focus and visibility changes also resynchronize preferences. */ }
       }
@@ -3907,6 +4171,8 @@
     themeChoice.addEventListener('change', () => choose(THEME_KEY, themeChoice.value));
     languageChoice.addEventListener('change', () => choose(LANGUAGE_KEY, languageChoice.value));
     iconChoice.addEventListener('change', () => choose(LOGOS_KEY, iconChoice.checked));
+    zoteroChoice.addEventListener('change', () => choose(ZOTERO_KEY, zoteroChoice.value));
+    zoteroRefresh.addEventListener('click', () => refreshZotero(true));
     list.addEventListener('click', async (event) => {
       const toggle = event.target.closest('.timeline-toggle');
       if (toggle) {
@@ -3965,6 +4231,7 @@
     });
 
     widget = {
+      syncZotero,
       setAvailable(visible) {
         if (!visible && !panel.classList.contains('hidden')) showPanel(false);
         host.style.display = visible ? '' : 'none';
@@ -4177,9 +4444,10 @@
     const { record, counted } = await recordPaper(paper, { token, enrich });
     if (!record || token !== navigationToken) return;
     trackedRecord = record;
-    currentPaper = { doi: record.doi, link: paper.link };
+    currentPaper = { doi: record.doi, lookupDoi: paper.lookupDoi, link: paper.link, sourceUrl: paper.sourceUrl };
     const ui = createWidget();
     ui?.refreshIfOpen();
+    refreshZotero();
     if (counted) ui?.showToast(text.saved + (record.title || paper.title));
     revealMissingMetadata(paper, buttons, token);
   }
@@ -4209,6 +4477,7 @@
     trackedToken = -1;
     trackedRecord = null;
     currentPaper = null;
+    resetZotero();
     widget?.refreshIfOpen();
     activateRoute(true);
   }

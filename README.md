@@ -27,8 +27,9 @@
 3. Only the current paper’s timeline starts expanded. The time to acceptance and publication date stay visible when known. Sort by interval, last open, count or journal. Blue `†` marks first authors, green `*` marks corresponding authors, and `†*` marks both.
 4. Click a journal, publisher or author to browse matching papers. [Author pages](docs/usage.md#author-profiles) link to profiles, institutions and locations. Open an institution for its website, location and scholars in your history. Explore a place for local institutions and scholars. Names follow the interface language when a reliable translation is available.
 5. Click the **expand** icon next to the gear to open the [library tab](docs/usage.md#library-tab). Browse all papers, repeat visits, scholars, institutions, locations, journals and publishers directly. Press `Ctrl+K` to search. The **gear** opens Settings for appearance, language and online school icons.
+6. **Already saved in Zotero?** Keep Zotero Desktop running and enable the local API under **Settings → Advanced**. A red **Z** beside the river icon and the pinned title opens the matching item. [Zotero lookup](docs/usage.md#zotero-lookup) checks only the current paper in My Library by default. Use the gear to include groups, check again or turn it off.
 
-Save the updated script in the same entry and reload open tabs once. Revisit a paper to correct stale dates and metadata without deleting its history. [Permissions and cache](docs/usage.md#privacy-and-storage)
+Update the existing script and reload open tabs. Tampermonkey may ask to allow a new connection to this computer for the read-only Zotero check. No Zotero cloud access or API key is needed. Revisit a paper to correct stale dates and metadata without deleting its history.
 
 Refreshing the same tab on the same day does not count as another open. A new tab or the first reload on a new local day adds a visit, not another paper. Without a DOI, the script matches normalized URLs. Chrome's built-in PDF viewer may not expose article metadata.
 

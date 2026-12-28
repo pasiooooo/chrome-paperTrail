@@ -1,5 +1,6 @@
 # Changelog
 
+[0.10.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.10.0
 [0.9.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.9.0
 [0.8.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.8.0
 [0.7.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.7.0
@@ -16,6 +17,44 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.10.0] - 2026-12-28
+
+### English
+
+See whether the current paper is already in Zotero and jump straight to the matching item.
+
+#### Upgrade Notes
+
+Back up your history, update the existing **Paper Trail** script and reload article tabs. Allow the new `127.0.0.1` connection if prompted. Keep Zotero Desktop running with the local API enabled under **Settings → Advanced**. Existing records and preferences stay in place.
+
+#### Added
+
+- A red **Z** beside the river icon and the pinned title opens the matching Zotero item. The lookup prefers an exact DOI and can also match a normalized page URL. No icon appears for an unconfirmed match.
+- **Settings → Zotero lookup** checks My Library by default. Include groups, turn checks off or use **Check now** after saving a paper. The status distinguishes a missing match from an incomplete search, disabled API or connection failure.
+
+#### Privacy and validation
+
+- Read-only checks use the desktop API, not the Zotero cloud. No reading-list scan, API key or Zotero item key in history or exports. Only clicking the link opens Zotero.
+- A synthetic DOI verified the local API’s empty response. Positive matches, group links and upgrades used simulated data, not a real personal item or Tampermonkey installation.
+
+### 简体中文
+
+在论文网页上查看是否已存入 Zotero，点击图标即可定位到匹配条目。
+
+#### 升级说明
+
+先备份记录，在 **Paper Trail** 原条目中更新并刷新论文标签页。如有提示，请允许新增的 `127.0.0.1` 本机连接。保持 Zotero 桌面端运行，在其“设置 → 高级”中启用本地 API。原有记录和偏好保留。
+
+#### 新增
+
+- 河流图标与置顶题名旁的红色 **Z** 可打开对应 Zotero 条目。优先精确匹配 DOI，也支持规范化网址。未确认匹配时不显示图标。
+- “设置 → Zotero 核对”默认检查个人库。可以加入群组库、关闭核对，或在刚收藏后点“立即核对”。状态会区分未找到精确匹配、核对未完成、本地 API 未开启和连接失败。
+
+#### 隐私与验证
+
+- 只读访问本机接口，不访问 Zotero 云端，不扫描阅读清单，无需 API 密钥。历史与导出不保存 Zotero 条目标识。只有点击链接时才会唤起 Zotero。
+- 使用虚构 DOI 验证了本机接口的空结果。匹配成功、群组跳转和升级使用模拟数据验证，未操作真实个人条目，也未实际安装或升级 Tampermonkey 脚本。
 
 ## [0.9.0] - 2026-12-28
 
