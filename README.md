@@ -17,18 +17,18 @@
 ## Installation
 
 1. Install [Tampermonkey](https://www.tampermonkey.net/) in Chrome and allow it to run userscripts.
-2. Use **Install Paper Trail** above. Confirm **Paper Reading Tracker** in Tampermonkey. The original script name is kept so existing users can update in place.
+2. For a new installation, use **Install Paper Trail** above and confirm **Paper Trail**. Upgrading from **Paper Reading Tracker**? Export first and update the existing entry. If the manager offers a second installation, cancel and use the original editor instead.
 3. If Chrome downloads the file instead, open `paperTrail.user.js` as text. Paste the entire file into the existing script or a new Tampermonkey editor tab, save and reload your article tabs. Do not install two copies.
 
 ## Quick start
 
 1. Open a paper or a supported ScienceDirect book chapter. After any verification screen clears, look for **Saved**. Paper Trail may expand the article's **Show more** section once to read missing dates.
 2. Click the blue river icon. Each tab pins its current paper above the sorted list. A title opens the DOI or saved webpage. The number beside the clock is the open count. Expand **Last opened** to see known visits in local ISO format.
-3. Read the publication timeline, then sort by **Time to acceptance**, last open, open count or journal. Group by year, journal, publisher or author. Blue `†` marks first authors, green `*` marks corresponding authors, and `†*` marks both. The filters include shared roles.
+3. Only the current paper’s timeline starts expanded. The time to acceptance and publication date stay visible when known. Sort by interval, last open, count or journal. Blue `†` marks first authors, green `*` marks corresponding authors, and `†*` marks both.
 4. Click a journal, publisher or author to browse matching papers. [Author pages](docs/usage.md#author-profiles) link to profiles, institutions and locations. Open an institution for its website, location and scholars in your history. Explore a place for local institutions and scholars. Names follow the interface language when a reliable translation is available.
-5. Click the gear or choose **Settings** in the Tampermonkey menu for **Paper Reading Tracker**. Set appearance, language or online school icons there. Appearance and language follow the browser by default. Export CSV or JSON from the paper list.
+5. Click the **expand** icon next to the gear to open the [library tab](docs/usage.md#library-tab). Browse all papers, repeat visits, scholars, institutions, locations, journals and publishers directly. Press `Ctrl+K` to search. The **gear** opens Settings for appearance, language and online school icons.
 
-Update **Paper Reading Tracker** in place and reload open tabs once. Revisit a paper to correct stale dates and metadata without deleting the record. Your history and preferences are retained. [Permissions and cache](docs/usage.md#privacy-and-storage)
+Save the updated script in the same entry and reload open tabs once. Revisit a paper to correct stale dates and metadata without deleting its history. [Permissions and cache](docs/usage.md#privacy-and-storage)
 
 Refreshing the same tab on the same day does not count as another open. A new tab or the first reload on a new local day adds a visit, not another paper. Without a DOI, the script matches normalized URLs. Chrome's built-in PDF viewer may not expose article metadata.
 

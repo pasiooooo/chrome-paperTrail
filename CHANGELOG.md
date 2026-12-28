@@ -1,5 +1,6 @@
 # Changelog
 
+[0.9.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.9.0
 [0.8.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.8.0
 [0.7.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.7.0
 [0.6.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.6.0
@@ -15,6 +16,48 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.9.0] - 2026-12-28
+
+### English
+
+Paper Trail now has a full library workspace, stricter academic-page activation and faster no-op synchronization.
+
+#### Upgrade Notes
+
+Export and back up first. Update the original **Paper Reading Tracker** entry to **Paper Trail**, then reload open tabs. If offered a new installation, use the original editor instead. The namespace and storage keys are unchanged. Review the updated site rules if prompted.
+
+#### Improved
+
+- The expand button next to the gear opens the library in a separate tab. Browse papers, repeat visits, scholars, institutions, locations, journals, publishers and settings from the sidebar. Press `Ctrl+K` to search.
+- The library loads a static text document from GitHub and renders locally. No paper or search information is placed in the URL. Opening the library is not a paper visit.
+- Academic institution aliases include named campuses and common university families. University Park stays a place name. Australian compact addresses keep Crawley and split state, country and postal code correctly. Tongji University and Hong Kong Polytechnic University have local icon fallbacks.
+- Non-current publication timelines stay collapsed by default. Received-to-accepted and publication dates remain visible; the full milestone gaps open independently from visit history.
+- URL and metadata checks limit collection to academic pages. Unchanged tabs skip redundant parsing and history reads. Live updates and checks for late metadata remain enabled.
+
+#### Validation
+
+- Chromium layout checks with synthetic records covered 1440, 1050, 768 and 390 CSS pixels. The tests simulated Tampermonkey storage, not an actual userscript-manager upgrade.
+
+### 简体中文
+
+Paper Trail 现在有完整论文库、学术页面准入规则和更快的无变化同步。
+
+#### 升级说明
+
+先导出记录并备份。在 **Paper Reading Tracker** 原条目中更新为 **Paper Trail**，刷新已打开的标签页。若提示新装，请改在原条目编辑器中覆盖。原命名空间和存储键不变，若提示站点权限变化，请核对新的网址规则。
+
+#### 改进
+
+- 点击齿轮旁的最大化按钮，在新标签页打开论文库。侧栏直达全部论文、多次打开、学者、单位、地点、期刊、出版社和设置。按 `Ctrl+K` 搜索。
+- 论文库加载 GitHub 的静态文本页，在本机渲染。网址不包含论文或搜索信息，打开论文库不计入阅读次数。
+- 增加带校区名称的常见高校对照。University Park 保留为地名；澳大利亚紧凑地址会正确拆分 Crawley、州、国家和邮编；同济大学和香港理工大学提供本地校徽兜底。
+- 非当前论文的投稿时间线默认折叠，收稿到接受和发布时间仍直接可见；完整阶段间隔与最近打开记录分开展开。
+- 按网址和元数据筛选学术页面。内容未变时跳过重复解析和历史重读，保留跨标签实时更新和迟到资料复查。
+
+#### 验证
+
+- 使用合成记录在 Chromium 中核对了 1440、1050、768 和 390 CSS 像素布局。测试模拟了 Tampermonkey 存储，未在真实脚本管理器中升级。
 
 ## [0.8.0] - 2026-12-28
 

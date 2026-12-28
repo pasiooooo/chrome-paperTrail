@@ -21,6 +21,10 @@ test('both homepages identify the active language, host and stable installer', (
     }
     assert.doesNotMatch(page, /\b\d+\.\d+\.\d+\b|Development build|开发版：/);
   }
+  assert.match(script, /^\/\/ @name[ \t]+Paper Trail\r?$/m);
+  assert.match(script, /^\/\/ @namespace[ \t]+local\.paper-reading-tracker\r?$/m);
+  assert.doesNotMatch(script, /^\/\/ @match\s+\*:\/\/\*\/\*/m);
+  assert.match(script, /^\/\/ @include\s+https:\/\/github\.com\/robots\.txt\*/m);
   for (const key of ['updateURL', 'downloadURL']) {
     assert.equal(script.match(new RegExp(`^// @${key}\\s+(\\S+)`, 'm'))[1], asset);
   }

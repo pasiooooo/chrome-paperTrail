@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         Paper Reading Tracker
+// @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.8.0
+// @version      0.9.0
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
@@ -9,7 +9,13 @@
 // @supportURL   https://github.com/pasiooooo/chrome-paperTrail/issues
 // @updateURL    https://github.com/pasiooooo/chrome-paperTrail/releases/latest/download/paperTrail.user.js
 // @downloadURL  https://github.com/pasiooooo/chrome-paperTrail/releases/latest/download/paperTrail.user.js
-// @match        *://*/*
+// @include      /^https?:\/\/(?:[\w-]+\.)*(?:sciencedirect\.com|elsevier\.com|springer\.com|springernature\.com|nature\.com|biomedcentral\.com|wiley\.com|tandfonline\.com|sagepub\.com|scitation\.org|aip\.org|aps\.org|acs\.org|rsc\.org|iop\.org|ieee\.org|acm\.org|ascelibrary\.org|asme\.org|icevirtuallibrary\.com|geoscienceworld\.org|onepetro\.org|agu\.org|copernicus\.org|seg\.org|aapg\.org|sciengine\.com|sciencemag\.org|science\.org|pnas\.org|cell\.com|thelancet\.com|nejm\.org|bmj\.com|jamanetwork\.com|oup\.com|cambridge\.org|jstor\.org|emerald\.com|degruyter(?:brill)?\.com|mdpi\.com|frontiersin\.org|plos\.org|hindawi\.com|peerj\.com|sciopen\.com|scielo\.org|scielo\.br|jst\.go\.jp|kci\.go\.kr|arxiv\.org|biorxiv\.org|medrxiv\.org|openreview\.net|ssrn\.com|osf\.io|zenodo\.org|hal\.science|nih\.gov|europepmc\.org|crossref\.org|doi\.org|openalex\.org|semanticscholar\.org|researchgate\.net|orcid\.org|scopus\.com|webofscience\.com|cnki\.net|cnki\.com\.cn|wanfangdata\.com\.cn|cqvip\.com|chinaxiv\.org|cas\.cn|csiro\.au)\/.*$/
+// @include      /^https?:\/\/(?:[\w-]+\.)*(?:edu(?:\.[a-z]{2})?|ac\.[a-z]{2}|uni-[\w-]+\.[a-z]{2,}|univ-[\w-]+\.[a-z]{2,})\/.*$/
+// @include      /^https?:\/\/(?:scholar\.google\.[a-z.]+|(?:[\w-]+\.)*(?:journals?|research|academic|repository|scholars?|papers?|faculty|publications?)\.[\w.-]+)\/.*$/
+// @include      /^https?:\/\/[^/?#]+\/(?:[^?#]*\/)?(?:10\.\d{4,9}\/|(?:doi|articles?|papers?|abstract|chapters?|preprints?|publications?|researchers?|faculty|staff|people|profiles?|teachers?|person|handle|eprints?|record|thesis|theses|journals?|abs|fulltext|manuscript|document|CN|EN)(?:\/|\.|\?|$)).*$/
+// @include      /^https?:\/\/[^/?#]+\/[^#]*[?&](?:doi|DOI|article_id|articleId|paperId|pmid)=.+$/
+// @include      https://github.com/robots.txt*
+// @exclude      /^https?:\/\/(?:[\w-]+\.)*(?:(?:x|twitter|facebook|instagram|linkedin|reddit|youtube|tiktok)\.com|threads\.net|bsky\.app)\/.*$/
 // @run-at       document-idle
 // @noframes
 // @grant        GM_getValue
@@ -27,6 +33,9 @@
   'use strict';
 
   const STORAGE_KEY = 'paper-reading-tracker.records.v1';
+  const REVISION_KEY = `${STORAGE_KEY}.revision`;
+  const LIBRARY_URL = 'https://github.com/robots.txt#paper-trail-library';
+  const libraryMode = globalThis.location?.href === LIBRARY_URL;
   const MAX_RECORDS = 5000;
   const DOI_PATTERN = /10\.\d{4,9}\/[\-._;()/:A-Z0-9]+/i;
   const NON_PAPER_HOST_PATTERN = /(^|\.)((?:x|twitter|facebook|instagram|linkedin|reddit|youtube|tiktok)\.com|threads\.net|bsky\.app)$/i;
@@ -49,6 +58,10 @@
 
   let records = [];
   const seenInDocument = new Set();
+  let loadedRevision = '';
+  let dataGeneration = 0;
+  let pageObserver, routeActive = true, listening = false, pageDirty = true;
+  let metaSnapshot;
   const removedInDocument = new Set();
   let navigationToken = 0;
   let trackedToken = -1;
@@ -72,17 +85,16 @@
     return [...new Set(values.filter(Boolean))];
   }
 
+  function readMeta() {
+    return Array.from(document.querySelectorAll('meta'), (element) => [
+      cleanText(element.getAttribute('name') || element.getAttribute('property')).toLowerCase(),
+      cleanText(element.getAttribute('content')),
+    ]);
+  }
+
   function getMetaValues(...names) {
     const wanted = new Set(names.map((name) => name.toLowerCase()));
-    const values = [];
-    for (const element of document.querySelectorAll('meta')) {
-      const key = cleanText(element.getAttribute('name') || element.getAttribute('property') || '').toLowerCase();
-      if (wanted.has(key)) {
-        const value = cleanText(element.getAttribute('content'));
-        if (value) values.push(value);
-      }
-    }
-    return values;
+    return (metaSnapshot || readMeta()).filter(([key, value]) => value && wanted.has(key)).map(([, value]) => value);
   }
 
   function getFirstMeta(...names) {
@@ -312,7 +324,22 @@
     for (const node of document.querySelectorAll(historyNodes)) {
       if (!node.closest?.(unrelated) && node.textContent.length <= 3000) collectHistory(result, historyDates(node.textContent));
     }
-    for (const node of document.querySelectorAll('dt, dd, th, td, p, li, div, span, strong, b, time')) {
+    if (milestoneFields.every((field) => result[field])) return result;
+    // Only inspect the parents of possible labels, not textContent on every ancestor.
+    const candidates = new Set();
+    if (document.createTreeWalker && document.body) {
+      const walker = document.createTreeWalker(document.body, 4 /* SHOW_TEXT */);
+      for (let text; (text = walker.nextNode());) {
+        if (text.length > 600 || !historyHint.test(text.data)) continue;
+        const parent = text.parentElement;
+        if (!parent || parent.matches('script, style, noscript, textarea, code')) continue;
+        candidates.add(parent);
+        if (parent.parentElement?.childElementCount <= 15) candidates.add(parent.parentElement);
+      }
+    } else {
+      for (const node of document.querySelectorAll('dt, dd, th, td, p, li, div, span, strong, b, time')) candidates.add(node);
+    }
+    for (const node of candidates) {
       if (node.childElementCount > 15) continue;
       const source = node.textContent;
       if (!source || source.length > 600 || !historyHint.test(source) || node.closest?.(unrelated)) continue;
@@ -471,19 +498,26 @@
   }
 
   const university = /\b(?:university|universit[éeä]t?|universidad|universidade|universiteit|polytechnic|academy of sciences|institute of technology)\b|大学|科学院/i;
-  const localPlace = /^(?:(?:university|college) (?:park|station|city|place)|state college|大学帕克|大学公园|大学城|州学院市)$/i;
+  const localPlace = /^(?:(?:university|college) (?:park|station|city|place)|state college|大学帕克|大学公园|大学城|州学院市)(?:\s+(?:[a-z.]{2,5}|\d{4,6}(?:-\d{4})?))*$/i;
   const usState = /^(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$/;
   // UI aliases are separate from the original byline, URLs and export data.
   // A postal abbreviation is a region only within the right address context.
-  function nameIndex(lines) {
+  function nameIndex(lines, key = (name) => venueKey(name).replace(/\./g, '')) {
+    // On non-article pages and in collapsed lists, keep the dictionaries as text.
     const index = new Map();
-    for (const line of lines.trim().split(/\s*;\s*|\n\s*/)) {
-      const [en, zh, ...aliases] = line.trim().split('|');
-      if (!en || !zh) continue;
-      const pair = { en, zh };
-      for (const name of [en, zh, ...aliases]) index.set(venueKey(name).replace(/\./g, ''), pair);
+    function get(k) {
+      if (lines) {
+        for (const line of lines.trim().split(/\s*;\s*|\n\s*/)) {
+          const [en, zh, ...aliases] = line.trim().split('|');
+          if (!en || !zh) continue;
+          const pair = { en, zh };
+          for (const name of [en, zh, ...aliases]) index.set(key(name), pair);
+        }
+        lines = '';
+      }
+      return index.get(k);
     }
-    return index;
+    return { get, has: (k) => Boolean(get(k)), set: (k, value) => index.set(k, value) };
   }
 
   const states = nameIndex(`
@@ -500,8 +534,18 @@
     South Carolina|南卡罗来纳州|SC;South Dakota|南达科他州|SD;Tennessee|田纳西州|TN;Texas|得克萨斯州|TX|德克萨斯州|德州
     Utah|犹他州|UT;Vermont|佛蒙特州|VT;Virginia|弗吉尼亚州|VA;Washington State|华盛顿州|WA|Washington
     West Virginia|西弗吉尼亚州|WV;Wisconsin|威斯康星州|WI;Wyoming|怀俄明州|WY`);
+  const usCampusCodes = new Map();
   const cities = nameIndex(`
-    University Park|大学帕克|大学公园;State College|州学院市;Pittsburgh|匹兹堡;Philadelphia|费城;New York City|纽约市|NYC|New York|纽约
+    University Park|University Park|大学帕克|大学公园;State College|州学院市;Pittsburgh|匹兹堡;Philadelphia|费城;New York City|纽约市|NYC|New York|纽约
+    Crawley|克劳利;Bentley|本特利;Clayton|克莱顿;Parkville|帕克维尔;St Lucia|圣卢西亚|Saint Lucia;Kensington|肯辛顿;Callaghan|卡拉汉;Wollongong|卧龙岗;Newcastle|纽卡斯尔;Hobart|霍巴特;Darwin|达尔文;Geelong|吉朗;Gold Coast|黄金海岸;Townsville|汤斯维尔;Adelaide|阿德莱德;Kalgoorlie|卡尔古利;Bundoora|邦杜拉;North Ryde|北赖德;Joondalup|琼达卢普;Brisbane|布里斯班;Wellington|惠灵顿;Christchurch|基督城;Dunedin|达尼丁
+    Kowloon|九龙;Hung Hom|红磡;Sha Tin|沙田|Shatin;Clear Water Bay|清水湾;Hsinchu|新竹;Tainan|台南;Kaohsiung|高雄;Taichung|台中;Tsukuba|筑波;Fukuoka|福冈;Yokohama|横滨;Sendai|仙台;Sapporo|札幌;Nagoya|名古屋;Kobe|神户;Hiroshima|广岛;Pohang|浦项;Busan|釜山;Daejeon|大田;Suwon|水原;Daegu|大邱
+    Weihai|威海;Yantai|烟台;Wenzhou|温州;Quanzhou|泉州;Baoding|保定;Xiangtan|湘潭;Zhuzhou|株洲;Dongying|东营;Yichang|宜昌;Chongqing|重庆;Xining|西宁;Hohhot|呼和浩特;Yinchuan|银川;Zhenjiang|镇江;Xiangyang|襄阳;Foshan|佛山;Zhuhai|珠海;Dongguan|东莞;Guilin|桂林;Luoyang|洛阳;Wuhu|芜湖;Daqing|大庆;Fuxin|阜新;Anshan|鞍山;Qingdao|青岛;Beijing|北京|BJ|Peking
+    Cardiff|卡迪夫;Exeter|埃克塞特;Nottingham|诺丁汉;Liverpool|利物浦;Southampton|南安普敦;Coventry|考文垂;Leicester|莱斯特;Durham|达勒姆;Aberdeen|阿伯丁;Bath|巴斯;Belfast|贝尔法斯特;York|约克;Reading|雷丁;Lancaster|兰开斯特;Brighton|布莱顿;Dublin|都柏林;Cork|科克
+    Aachen|亚琛;Bochum|波鸿;Freiberg|弗赖贝格;Freiburg|弗赖堡;Karlsruhe|卡尔斯鲁厄;Darmstadt|达姆施塔特;Stuttgart|斯图加特;Hamburg|汉堡;Hanover|汉诺威|Hannover;Dresden|德累斯顿;Cologne|科隆|Köln;Frankfurt|法兰克福;Heidelberg|海德堡;Bonn|波恩;Göttingen|哥廷根|Goettingen;Leipzig|莱比锡;Potsdam|波茨坦;Kiel|基尔;Dortmund|多特蒙德
+    Leiden|莱顿;Utrecht|乌得勒支;Rotterdam|鹿特丹;Wageningen|瓦赫宁根;Groningen|格罗宁根;Eindhoven|埃因霍温;Enschede|恩斯赫德;Leuven|鲁汶;Ghent|根特|Gent;Brussels|布鲁塞尔;Antwerp|安特卫普;Lyon|里昂;Toulouse|图卢兹;Bordeaux|波尔多;Strasbourg|斯特拉斯堡;Marseille|马赛;Nice|尼斯;Nancy|南锡;Geneva|日内瓦|Genève;Basel|巴塞尔;Bern|伯尔尼;Graz|格拉茨;Innsbruck|因斯布鲁克;Leoben|莱奥本
+    Helsinki|赫尔辛基;Espoo|埃斯波;Oulu|奥卢;Gothenburg|哥德堡|Göteborg;Lund|隆德;Uppsala|乌普萨拉;Luleå|吕勒奥|Lulea;Trondheim|特隆赫姆;Bergen|卑尔根;Copenhagen|哥本哈根;Aarhus|奥胡斯;Lisbon|里斯本|Lisboa;Porto|波尔图;Bologna|博洛尼亚;Turin|都灵|Torino;Padua|帕多瓦|Padova;Naples|那不勒斯|Napoli;Florence|佛罗伦萨;Valencia|瓦伦西亚;Granada|格拉纳达;Warsaw|华沙;Kraków|克拉科夫|Krakow;Prague|布拉格;Budapest|布达佩斯;Moscow|莫斯科;Saint Petersburg|圣彼得堡|St Petersburg
+    Tucson|图森;Tempe|坦佩;Phoenix|菲尼克斯;Tucson|图森;College Park|College Park;Champaign|香槟;Urbana|厄巴纳;West Lafayette|西拉法叶;Blacksburg|布莱克斯堡;Raleigh|罗利;Chapel Hill|教堂山;Charlottesville|夏洛茨维尔;New Haven|纽黑文;Columbus|哥伦布;Corvallis|科瓦利斯;Fort Collins|柯林斯堡;Lafayette|拉斐特;Reno|里诺;Salt Lake City|盐湖城;Houston|休斯敦|休斯顿;Miami|迈阿密;Gainesville|盖恩斯维尔;Orlando|奥兰多;Newark|纽瓦克;Buffalo|布法罗;Rochester|罗切斯特;Providence|普罗维登斯;Evanston|埃文斯顿;Boulder|博尔德;East Lansing|东兰辛;Ames|艾奥瓦州艾姆斯;St Louis|圣路易斯|Saint Louis;Iowa City|艾奥瓦城;Knoxville|诺克斯维尔;Nashville|纳什维尔
+    Kingston|金斯顿;Quebec City|魁北克市|Québec City;Winnipeg|温尼伯;Saskatoon|萨斯卡通;Hamilton|汉密尔顿;Halifax|哈利法克斯;Burnaby|本拿比;Sudbury|萨德伯里;Mexico City|墨西哥城;São Paulo|圣保罗|Sao Paulo;Campinas|坎皮纳斯;Rio de Janeiro|里约热内卢;Belo Horizonte|贝洛奥里藏特;Santiago|圣地亚哥;Buenos Aires|布宜诺斯艾利斯;Bogotá|波哥大|Bogota;Lima|利马
     Los Angeles|洛杉矶|LA;San Francisco|旧金山|SF|San Fran;San Diego|圣迭戈;Washington, DC|华盛顿特区|Washington DC
     Seattle|西雅图;Boston|波士顿;Cambridge|剑桥;Berkeley|伯克利;Stanford|斯坦福;Pasadena|帕萨迪纳;Denver|丹佛;Boulder|博尔德
     Chicago|芝加哥;Houston|休斯敦|休斯顿;Austin|奥斯汀;Dallas|达拉斯;Golden|戈尔登;Ann Arbor|安娜堡;Baltimore|巴尔的摩
@@ -515,10 +559,22 @@
     Beijing|北京|BJ|Peking;Shanghai|上海|SH;Tianjin|天津|TJ;Chongqing|重庆|CQ;Guangzhou|广州|GZ;Shenzhen|深圳|SZ;Hong Kong|香港|HK;Macao|澳门|Macau;Taipei|台北
     Nanjing|南京;Wuhan|武汉;Chengdu|成都;Xi'an|西安|Xian|Xi’an;Hangzhou|杭州;Jinan|济南;Qingdao|青岛;Xuzhou|徐州;Hefei|合肥;Changsha|长沙;Zhengzhou|郑州;Dalian|大连;Shenyang|沈阳
     Harbin|哈尔滨;Changchun|长春;Taiyuan|太原;Shijiazhuang|石家庄;Kunming|昆明;Guiyang|贵阳;Lanzhou|兰州;Urumqi|乌鲁木齐|Ürümqi;Nanchang|南昌;Fuzhou|福州;Xiamen|厦门;Suzhou|苏州;Ningbo|宁波;Wuxi|无锡;Nanning|南宁;Haikou|海口;Qinhuangdao|秦皇岛;Jiaozuo|焦作;Huainan|淮南;Tangshan|唐山`);
+  const schoolKey = (name) => venueKey(name).replace(/^the /, '').replace(/\./g, '')
+    .replace(/mining\s*&\s*technology/g, 'mining and technology').replace(/\s*\(\s*/g, ' (').replace(/\s*\)/g, ')')
+    .replace(/\s*[–—-]\s*/g, '-');
   const schools = nameIndex(`
     Pennsylvania State University|宾夕法尼亚州立大学|Penn State|Penn State University|宾州州立大学;University of Pennsylvania|宾夕法尼亚大学|宾大
     Massachusetts Institute of Technology|麻省理工学院|MIT;California Institute of Technology|加州理工学院|Caltech;Stanford University|斯坦福大学;Harvard University|哈佛大学;Princeton University|普林斯顿大学;Cornell University|康奈尔大学
-    University of California, Berkeley|加利福尼亚大学伯克利分校|UC Berkeley|加州大学伯克利分校;University of California, Los Angeles|加利福尼亚大学洛杉矶分校|UCLA|加州大学洛杉矶分校
+    University of California|加利福尼亚大学|加州大学
+    University of Wollongong|伍伦贡大学|卧龙岗大学;University of Newcastle|纽卡斯尔大学;University of Tasmania|塔斯马尼亚大学;University of Adelaide|阿德莱德大学;University of South Australia|南澳大学;University of Technology Sydney|悉尼科技大学|University of Technology, Sydney;Queensland University of Technology|昆士兰科技大学;RMIT University|皇家墨尔本理工大学|Royal Melbourne Institute of Technology;Deakin University|迪肯大学;Macquarie University|麦考瑞大学;Griffith University|格里菲斯大学;La Trobe University|拉筹伯大学;Murdoch University|默多克大学;Edith Cowan University|埃迪斯科文大学;Western Sydney University|西悉尼大学;Flinders University|弗林德斯大学;James Cook University|詹姆斯库克大学;University of Auckland|奥克兰大学;University of Canterbury|坎特伯雷大学;University of Otago|奥塔哥大学;Victoria University of Wellington|惠灵顿维多利亚大学
+    Beijing Institute of Technology|北京理工大学;Beihang University|北京航空航天大学|Beijing University of Aeronautics and Astronautics;Beijing Normal University|北京师范大学;Beijing Jiaotong University|北京交通大学;Beijing University of Technology|北京工业大学;University of Science and Technology Beijing|北京科技大学;China Agricultural University|中国农业大学;North China Electric Power University|华北电力大学;Renmin University of China|中国人民大学;Nankai University|南开大学;Southeast University|东南大学;Nanjing University of Aeronautics and Astronautics|南京航空航天大学;Nanjing University of Science and Technology|南京理工大学;Nanjing University of Information Science and Technology|南京信息工程大学;Nanjing Tech University|南京工业大学;East China Normal University|华东师范大学;East China University of Science and Technology|华东理工大学;Shanghai University|上海大学;ShanghaiTech University|上海科技大学;Xiamen University|厦门大学;Fuzhou University|福州大学;Zhejiang University of Technology|浙江工业大学;Ningbo University|宁波大学;Soochow University|苏州大学
+    Southwest University|西南大学;Southwest University of Science and Technology|西南科技大学;Southwest Petroleum University|西南石油大学;Chengdu University of Technology|成都理工大学;University of Electronic Science and Technology of China|电子科技大学;Chang'an University|长安大学|Chang’an University;Xi'an University of Science and Technology|西安科技大学;Xi'an University of Architecture and Technology|西安建筑科技大学;Xidian University|西安电子科技大学;Northwestern Polytechnical University|西北工业大学;Lanzhou University|兰州大学;Ocean University of China|中国海洋大学;China Three Gorges University|三峡大学;Hefei University of Technology|合肥工业大学;Anhui University of Science and Technology|安徽理工大学;Henan Polytechnic University|河南理工大学;Taiyuan University of Technology|太原理工大学;Shandong University of Science and Technology|山东科技大学;Liaoning Technical University|辽宁工程技术大学;Kunming University of Science and Technology|昆明理工大学;University of Science and Technology Liaoning|辽宁科技大学;Wuhan University of Technology|武汉理工大学;Hunan University|湖南大学;Hunan University of Science and Technology|湖南科技大学;Guangxi University|广西大学;Guizhou University|贵州大学;Zhengzhou University|郑州大学;Yunnan University|云南大学;Shenzhen University|深圳大学;Southern University of Science and Technology|南方科技大学;City University of Hong Kong|香港城市大学|香港城市大學;Hong Kong Baptist University|香港浸会大学;University of Macau|澳门大学;Macau University of Science and Technology|澳门科技大学
+    Institute of Rock and Soil Mechanics|岩土力学研究所;Institute of Geology and Geophysics|地质与地球物理研究所;Institute of Mechanics|力学研究所;National Cheng Kung University|成功大学;National Tsing Hua University|清华大学（新竹）;National Yang Ming Chiao Tung University|阳明交通大学;Academia Sinica|中央研究院;Tohoku University|东北大学（日本）;Osaka University|大阪大学;Hokkaido University|北海道大学;Kyushu University|九州大学;Nagoya University|名古屋大学;University of Tsukuba|筑波大学;Tokyo Institute of Technology|东京工业大学;Institute of Science Tokyo|东京科学大学;Keio University|庆应义塾大学;Waseda University|早稻田大学;Kobe University|神户大学;Hiroshima University|广岛大学;Korea Advanced Institute of Science and Technology|韩国科学技术院|KAIST;Korea University|高丽大学;Yonsei University|延世大学;Hanyang University|汉阳大学;Pohang University of Science and Technology|浦项科技大学|POSTECH;Sungkyunkwan University|成均馆大学;Indian Institute of Science|印度科学理学院;Indian Institute of Technology Bombay|印度理工学院孟买分校;Indian Institute of Technology Delhi|印度理工学院德里分校;Indian Institute of Technology Madras|印度理工学院马德拉斯分校
+    University of Bristol|布里斯托大学;University of Leeds|利兹大学;University of Sheffield|谢菲尔德大学;University of Birmingham|伯明翰大学;University of Nottingham|诺丁汉大学;University of Southampton|南安普敦大学;University of Liverpool|利物浦大学;University of Glasgow|格拉斯哥大学;University of Warwick|华威大学;University of Exeter|埃克塞特大学;University of Aberdeen|阿伯丁大学;University of Bath|巴斯大学;University of Leicester|莱斯特大学;University of York|约克大学;Durham University|杜伦大学;Cardiff University|卡迪夫大学;Newcastle University|纽卡斯尔大学（英国）;Lancaster University|兰卡斯特大学;Heriot-Watt University|赫瑞瓦特大学;King's College London|伦敦国王学院;Queen Mary University of London|伦敦玛丽女王大学;Queen's University Belfast|贝尔法斯特女王大学;Trinity College Dublin|都柏林圣三一大学;University College Dublin|都柏林大学
+    University of Zurich|苏黎世大学;University of Geneva|日内瓦大学;University of Bern|伯尔尼大学;University of Basel|巴塞尔大学;École Polytechnique Fédérale de Lausanne|洛桑联邦理工学院|EPFL|Swiss Federal Institute of Technology Lausanne;RWTH Aachen University|亚琛工业大学;Karlsruhe Institute of Technology|卡尔斯鲁厄理工学院;Technical University of Berlin|柏林工业大学|Technische Universität Berlin;Technical University of Darmstadt|达姆施塔特工业大学;TU Dresden|德累斯顿工业大学|Dresden University of Technology;University of Stuttgart|斯图加特大学;Ruhr University Bochum|波鸿鲁尔大学|Ruhr-Universität Bochum;TU Bergakademie Freiberg|弗赖贝格工业大学;Leibniz University Hannover|汉诺威莱布尼茨大学;Heidelberg University|海德堡大学;Ludwig Maximilian University of Munich|慕尼黑大学|LMU Munich;Humboldt University of Berlin|柏林洪堡大学;University of Freiburg|弗赖堡大学;University of Hamburg|汉堡大学;University of Bonn|波恩大学;University of Göttingen|哥廷根大学;University of Vienna|维也纳大学;TU Wien|维也纳工业大学|Vienna University of Technology;Graz University of Technology|格拉茨工业大学;Montanuniversität Leoben|莱奥本矿业大学
+    University of Amsterdam|阿姆斯特丹大学;Utrecht University|乌得勒支大学;Leiden University|莱顿大学;University of Groningen|格罗宁根大学;University of Twente|特文特大学;Eindhoven University of Technology|埃因霍温理工大学;Wageningen University and Research|瓦赫宁根大学与研究中心|Wageningen University & Research;KU Leuven|鲁汶大学|Katholieke Universiteit Leuven;Ghent University|根特大学;University of Antwerp|安特卫普大学;Sorbonne University|索邦大学|Sorbonne Université;Université Paris-Saclay|巴黎萨克雷大学|Paris-Saclay University;Université Grenoble Alpes|格勒诺布尔阿尔卑斯大学|University Grenoble Alpes;École Polytechnique|巴黎综合理工学院;University of Oslo|奥斯陆大学;Norwegian University of Science and Technology|挪威科技大学|NTNU;KTH Royal Institute of Technology|瑞典皇家理工学院;Lund University|隆德大学;Uppsala University|乌普萨拉大学;Chalmers University of Technology|查尔姆斯理工大学;Luleå University of Technology|吕勒奥理工大学;Stockholm University|斯德哥尔摩大学;University of Helsinki|赫尔辛基大学;Aalto University|阿尔托大学;University of Copenhagen|哥本哈根大学;Technical University of Denmark|丹麦技术大学;Aarhus University|奥胡斯大学
+    Politecnico di Milano|米兰理工大学|Polytechnic University of Milan;Politecnico di Torino|都灵理工大学;University of Padua|帕多瓦大学;University of Bologna|博洛尼亚大学;Sapienza University of Rome|罗马第一大学;University of Barcelona|巴塞罗那大学;Technical University of Madrid|马德里理工大学|Universidad Politécnica de Madrid;Polytechnic University of Catalonia|加泰罗尼亚理工大学|Universitat Politècnica de Catalunya;University of Porto|波尔图大学;University of Lisbon|里斯本大学;Lomonosov Moscow State University|莫斯科国立大学;AGH University of Krakow|克拉科夫矿冶大学|AGH University of Science and Technology;Warsaw University of Technology|华沙理工大学;National Technical University of Athens|雅典国立技术大学
+    Johns Hopkins University|约翰斯·霍普金斯大学;Carnegie Mellon University|卡内基梅隆大学;Northwestern University|西北大学（美国）;University of Chicago|芝加哥大学;University of Southern California|南加州大学;New York University|纽约大学;Duke University|杜克大学;Brown University|布朗大学;Rice University|莱斯大学;Georgia Institute of Technology|佐治亚理工学院|Georgia Tech;University of Illinois Urbana-Champaign|伊利诺伊大学厄巴纳-香槟分校|University of Illinois at Urbana-Champaign|UIUC;University of Wisconsin-Madison|威斯康星大学麦迪逊分校|University of Wisconsin–Madison;University of Minnesota|明尼苏达大学;University of Maryland, College Park|马里兰大学帕克分校|University of Maryland at College Park;Texas A&M University|得克萨斯农工大学;University of Arizona|亚利桑那大学;Arizona State University|亚利桑那州立大学;Ohio State University|俄亥俄州立大学;University of Florida|佛罗里达大学;Purdue University|普渡大学;Virginia Polytechnic Institute and State University|弗吉尼亚理工大学|Virginia Tech;University of Virginia|弗吉尼亚大学;University of Colorado Boulder|科罗拉多大学博尔德分校|University of Colorado at Boulder;University of Utah|犹他大学;University of North Carolina at Chapel Hill|北卡罗来纳大学教堂山分校;North Carolina State University|北卡罗来纳州立大学;Michigan State University|密歇根州立大学;Iowa State University|艾奥瓦州立大学;Colorado State University|科罗拉多州立大学;Oregon State University|俄勒冈州立大学;University of Waterloo|滑铁卢大学;Queen's University|女王大学;University of Calgary|卡尔加里大学;McMaster University|麦克马斯特大学;University of Ottawa|渥太华大学;University of Montreal|蒙特利尔大学|Université de Montréal;University of Manitoba|曼尼托巴大学;University of Saskatchewan|萨斯喀彻温大学;Simon Fraser University|西蒙菲莎大学;Dalhousie University|达尔豪斯大学;University of São Paulo|圣保罗大学|Universidade de São Paulo;University of Campinas|坎皮纳斯州立大学|Universidade Estadual de Campinas;Federal University of Rio de Janeiro|里约热内卢联邦大学;University of Chile|智利大学|Universidad de Chile;Pontifical Catholic University of Chile|智利天主教大学;National Autonomous University of Mexico|墨西哥国立自治大学|Universidad Nacional Autónoma de México;University of Buenos Aires|布宜诺斯艾利斯大学|Universidad de Buenos Aires
     Columbia University|哥伦比亚大学;Yale University|耶鲁大学;University of Michigan|密歇根大学;University of Washington|华盛顿大学;Colorado School of Mines|科罗拉多矿业学院;University of Pittsburgh|匹兹堡大学;University of Texas at Austin|得克萨斯大学奥斯汀分校
     University of Toronto|多伦多大学;University of British Columbia|英属哥伦比亚大学;University of Alberta|阿尔伯塔大学;McGill University|麦吉尔大学
     University of Cambridge|剑桥大学|Cambridge University;University of Oxford|牛津大学|Oxford University;Imperial College London|伦敦帝国理工学院|帝国理工学院;University College London|伦敦大学学院;University of Manchester|曼彻斯特大学;University of Edinburgh|爱丁堡大学
@@ -528,15 +584,43 @@
     Tsinghua University|清华大学;Peking University|北京大学;Zhejiang University|浙江大学;Shanghai Jiao Tong University|上海交通大学|Shanghai Jiaotong University;Fudan University|复旦大学;Tongji University|同济大学;Nanjing University|南京大学;University of Science and Technology of China|中国科学技术大学
     Wuhan University|武汉大学;Huazhong University of Science and Technology|华中科技大学;China University of Geosciences|中国地质大学;China University of Mining and Technology|中国矿业大学|China University of Mining & Technology;China University of Petroleum|中国石油大学;University of Chinese Academy of Sciences|中国科学院大学;Chinese Academy of Sciences|中国科学院
     Central South University|中南大学;Sichuan University|四川大学;Chongqing University|重庆大学;Shandong University|山东大学;Tianjin University|天津大学;Hohai University|河海大学;Dalian University of Technology|大连理工大学;Harbin Institute of Technology|哈尔滨工业大学;Xi'an Jiaotong University|西安交通大学;Southwest Jiaotong University|西南交通大学;Sun Yat-sen University|中山大学;South China University of Technology|华南理工大学;Jilin University|吉林大学;Northeastern University|东北大学;South China Normal University|华南师范大学
-    University of Hong Kong|香港大学;Hong Kong Polytechnic University|香港理工大学;Hong Kong University of Science and Technology|香港科技大学;Chinese University of Hong Kong|香港中文大学;National Taiwan University|台湾大学`);
+    University of Hong Kong|香港大学|香港大學;Hong Kong Polytechnic University|香港理工大学|香港理工大學|PolyU|HKPU;Hong Kong University of Science and Technology|香港科技大学|香港科技大學;Chinese University of Hong Kong|香港中文大学|香港中文大學;National Taiwan University|台湾大学
+    China University of Mining and Technology (Beijing)|中国矿业大学（北京）|China University of Mining and Technology - Beijing|China University of Mining and Technology Beijing|CUMTB
+    China University of Mining and Technology (Xuzhou)|中国矿业大学（徐州）|China University of Mining and Technology - Xuzhou
+    China University of Geosciences (Beijing)|中国地质大学（北京）|China University of Geosciences - Beijing|China University of Geosciences Beijing|CUGB
+    China University of Geosciences (Wuhan)|中国地质大学（武汉）|China University of Geosciences - Wuhan|China University of Geosciences Wuhan
+    China University of Petroleum (Beijing)|中国石油大学（北京）|China University of Petroleum - Beijing|China University of Petroleum Beijing|CUPB
+    China University of Petroleum (East China)|中国石油大学（华东）|China University of Petroleum - East China|China University of Petroleum East China
+    Harbin Institute of Technology (Shenzhen)|哈尔滨工业大学（深圳）|Harbin Institute of Technology - Shenzhen
+    Harbin Institute of Technology (Weihai)|哈尔滨工业大学（威海）|Harbin Institute of Technology - Weihai
+    Chinese University of Hong Kong (Shenzhen)|香港中文大学（深圳）|Chinese University of Hong Kong - Shenzhen
+    Hong Kong University of Science and Technology (Guangzhou)|香港科技大学（广州）|Hong Kong University of Science and Technology - Guangzhou`, schoolKey);
+
+  // Match a named campus, never a system-wide acronym or an arbitrary city suffix.
+  for (const [campus, zh, short] of [
+    ['Berkeley','伯克利','UCB'], ['Davis','戴维斯','UCD'], ['Irvine','欧文','UCI'], ['Los Angeles','洛杉矶','UCLA'],
+    ['Merced','默塞德','UCM'], ['Riverside','河滨','UCR'], ['San Diego','圣迭戈','UCSD'], ['San Francisco','旧金山','UCSF'],
+    ['Santa Barbara','圣塔芭芭拉','UCSB'], ['Santa Cruz','圣克鲁兹','UCSC'],
+  ]) {
+    const pair = { en: `University of California, ${campus}`, zh: `加利福尼亚大学${zh}分校` };
+    for (const alias of [pair.en, pair.zh, `University of California at ${campus}`, `University of California ${campus}`,
+      `University of California (${campus})`, `University of California-${campus}`, `UC ${campus}`, `UC-${campus}`,
+      `加州大学${zh}分校`, `加州大学（${zh}）`, `加利福尼亚大学（${zh}）`]) schools.set(schoolKey(alias), pair);
+    // Short forms such as UCD also name unrelated institutions outside the US.
+    if (short.length >= 4) schools.set(schoolKey(short), pair);
+    else usCampusCodes.set(schoolKey(short), pair);
+    cities.set(venueKey(campus), { en: campus, zh });
+    cities.set(zh, { en: campus, zh });
+  }
   const nationalSchools = new Map([
     ['US', nameIndex('University of Georgia|佐治亚大学|乔治亚大学')],
     ['GE', nameIndex('University of Georgia|格鲁吉亚大学')],
+    ['AU', nameIndex('University of Western Australia|西澳大学|西澳大利亚大学|UWA;University of New South Wales|新南威尔士大学|UNSW|UNSW Sydney;Australian National University|澳大利亚国立大学|ANU;University of Technology Sydney|悉尼科技大学|UTS|University of Technology, Sydney')],
   ]);
-  const schoolKey = (name) => venueKey(name).replace(/^the /, '').replace(/\./g, '');
   function schoolNames(name, country) {
     const key = schoolKey(name);
     if (country && country !== 'US' && key === 'mit') return;
+    if (country === 'US' && usCampusCodes.has(key)) return usCampusCodes.get(key);
     return nationalSchools.get(country)?.get(key) || schools.get(key);
   }
   const cityKey = (name) => venueKey(name).replace(/\./g, '').replace(/([\p{Script=Han}])市$/u, '$1');
@@ -562,6 +646,7 @@
     }
     if (type !== 'location') return label;
     const nation = kind === 'country' || !kind ? countryInfo(label) : null;
+    if (kind !== 'country' && /^(?:university park|大学帕克|大学公园)$/i.test(label)) return 'University Park';
     if (nation && (kind === 'country' || nation.name === label)) return locale === 'zh' ? regionLabels.of(nation.code) : nation.name;
     const area = areaNames(label, kind, country);
     if (area) return area[locale];
@@ -573,7 +658,7 @@
     let parent = -1;
     let lastUnit = -1;
     pieces.forEach((part, i) => {
-      const school = university.test(part) || schools.has(schoolKey(part));
+      const school = university.test(part) || schools.has(schoolKey(part)) || (usCampusCodes.has(schoolKey(part)) && countryInfo(pieces.at(-1))?.code === 'US');
       if (localPlace.test(part) || (!unitPattern.test(part) && !school)) return;
       lastUnit = i;
       if (school) parent = i;
@@ -583,9 +668,41 @@
     const orgs = pieces.slice(0, lastUnit + 1);
     let name = orgs[parent] || raw;
     const campus = `${name}, ${pieces[lastUnit + 1]}`;
-    if (parent === lastUnit && pieces[lastUnit + 1] && schools.has(schoolKey(campus))) { name = campus; lastUnit++; }
+    if (parent === lastUnit && pieces[lastUnit + 1] && schools.has(schoolKey(campus))) {
+      name = campus;
+      lastUnit++;
+    }
     const description = unique(orgs.filter((part, i) => i !== parent && venueKey(part) !== venueKey(name))).join(', ');
     return { name, description, address: pieces.slice(lastUnit + 1) };
+  }
+
+  // Publications use both comma-separated addresses and compact forms like
+  // “Crawley WA 6009 Australia”. Only split a region in the matching country.
+  const postalPart = /(?:^|\s)(?:[A-Z]\d[A-Z]\s?\d[A-Z]\d|[A-Z]{1,2}\d[\dA-Z]?\s?\d[A-Z]{2}|\d{3}-\d{4}|\d{4,6}(?:-\d{3,4})?)(?=\s|$)/gi;
+  function countrySuffix(label) {
+    const normalized = cleanText(label).normalize('NFKC');
+    const pair = normalized.match(/^(.+?)\s*\(([^)]+)\)$/);
+    if (pair && countryInfo(pair[1])?.code && countryInfo(pair[1]).code === countryInfo(pair[2])?.code) {
+      return { nation: countryInfo(pair[1]) };
+    }
+    const nation = countryInfo(normalized);
+    if (nation) return { nation };
+    const combined = normalized.match(/^(.+?)\s+(United States(?: of America)?|United Kingdom|Australia|Canada|China|Germany|France|Japan|New Zealand|South Korea|U\.?S\.?A\.?|U\.?K\.?|AUS|AU|CAN|PRC)$/i);
+    if (!combined) return {};
+    const suffix = countryInfo(combined[2]);
+    if (!suffix || regions.get(suffix.code)?.has(cityKey(normalized))) return {};
+    return { nation: suffix, prefix: countryInfo(combined[1])?.code === suffix.code ? '' : combined[1] };
+  }
+
+  function splitRegion(label, country) {
+    const names = regions.get(country);
+    if (!names || !label || names.has(cityKey(label))) return null;
+    const parts = cleanText(label).split(/\s+/);
+    for (let i = Math.max(1, parts.length - 3); i < parts.length; i++) {
+      const suffix = parts.slice(i).join(' ');
+      if (names.has(cityKey(suffix))) return { locality: parts.slice(0, i).join(' '), region: suffix };
+    }
+    return null;
   }
 
   function normalizeAffiliation(input, items = []) {
@@ -607,29 +724,47 @@
       if (node) entries.push({ name: labelOf(node), url: node?.url, kind });
     }
     if (typeof address === 'string') entries.push(...address.split(/\s*[,，]\s*/));
-    const labels = entries.length ? entries : parts.address;
-    let postal = cleanText(source?.postal || address?.postalCode || parts.address.join(' ').match(/\b\d{4,6}(?:-\d{4})?\b/)?.[0]);
+    let labels = entries.length ? entries : parts.address;
+    // Some older compact addresses lost the country completely when saved.
+    if (entries.length && source?.raw && !entries.some((p) => p.kind === 'country') && parts.address.length &&
+        countrySuffix(parts.address.at(-1).replace(postalPart, ' ')).nation && !countryInfo(labelOf(entries.at(-1)))) labels = parts.address;
+    let postal = cleanText(source?.postal || address?.postalCode || parts.address.join(' ').match(postalPart)?.[0]);
     const places = [];
     for (const place of labels) {
       const node = resolveNode(place, items);
-      const label = labelOf(node).replace(/(?:^|\s)\d{4,6}(?:-\d{4})?(?=\s|$)/g, (zip) => { postal ||= zip.trim(); return ' '; }).trim();
+      const label = cleanText(labelOf(node).replace(postalPart, (zip) => { postal ||= zip.trim(); return ' '; }));
       if (!label || label.length > 100 || !/\p{L}/u.test(label) || /@|\b(?:road|street|avenue|P\.?O\.? Box)\b|号|邮编/i.test(label)) continue;
       places.push({ name: label, kind: node?.kind, url: venueLink(node?.url || node?.['@id']) });
     }
     const last = places.find((p) => p.kind === 'country') || places.at(-1);
-    const country = last && (last.kind === 'country' || (!last.kind && !(postal && usState.test(last.name)))) ? countryInfo(last.name) : null;
-    const areas = places.filter((p) => !country || p !== last);
+    const suffix = last && (last.kind === 'country' || (!last.kind && !(postal && usState.test(last.name)))) ? countrySuffix(last.name) : {};
+    const country = suffix.nation;
+    const areas = places.filter((p) => !country || (p !== last && (p.kind || countryInfo(p.name)?.code !== country.code)));
+    if (suffix.prefix) areas.push({ name: suffix.prefix, url: '' });
+    const regionNames = regions.get(country?.code);
+    const joined = splitRegion(areas.at(-1)?.name, country?.code);
+    if (joined) {
+      const part = areas.pop();
+      areas.push({ ...part, name: joined.locality, kind: 'city' }, { name: joined.region, kind: 'region', url: '' });
+    }
     // Prefer a trailing state/province over its city, but respect explicit locality fields.
     const tail = areas.at(-1);
-    const trailingRegion = tail && tail.kind !== 'city' && regions.get(country?.code)?.has(cityKey(tail.name)) &&
+    const trailingRegion = tail && (tail.kind !== 'city' || !cities.has(cityKey(tail.name))) && regionNames?.has(cityKey(tail.name)) &&
       (areas.length > 1 || !cities.has(cityKey(tail.name)) || Boolean(postal));
     const region = areas.find((p) => p.kind === 'region') || (trailingRegion ? tail : null);
-    const city = areas.find((p) => p.kind === 'city') || areas.find((p) => p !== region);
+    const candidates = areas.filter((p) => p !== region && (!region || cities.has(cityKey(p.name)) ||
+      !regionNames?.has(cityKey(p.name)) || regionNames.get(cityKey(p.name)) !== regionNames.get(cityKey(region.name))));
+    const city = candidates.find((p) => p.kind === 'city') || candidates.find((p) => cities.has(cityKey(p.name))) || candidates[0];
     const area = (regions.has(country?.code) && region) || city || region;
     const locations = [];
     if (area) locations.push({ ...area, kind: area === region ? 'region' : 'city' });
     if (country) locations.push({ ...country, kind: 'country', url: last.url });
-    const locality = cleanText(source?.locality || (city && city !== area ? city.name : ''));
+    let locality = cleanText(source?.locality || (city && city !== area ? city.name : ''));
+    if (region) {
+      const parsed = splitRegion(locality, country?.code);
+      if (parsed && regionNames?.get(cityKey(parsed.region)) === regionNames?.get(cityKey(region.name))) locality = parsed.locality;
+      if (locality && regionNames?.has(cityKey(locality)) && regionNames.get(cityKey(locality)) === regionNames.get(cityKey(region.name)) && !cities.has(cityKey(locality))) locality = '';
+    }
     const org = parent || source;
     const url = [org?.url, ...values(org?.sameAs), org?.['@id']].map(venueLink).find(Boolean) || '';
     const logo = localLogo(org?.logo?.url || org?.logo);
@@ -987,9 +1122,7 @@
       corresponding: 'corresponding', corresponding_author: 'corresponding', co_first: 'first', first_author: 'first', equal_contribution: 'equal' };
     const names = [];
     const fieldsByType = new Map();
-    for (const node of document.querySelectorAll('meta')) {
-      const key = cleanText(node.getAttribute('name') || node.getAttribute('property')).toLowerCase();
-      const val = cleanText(node.getAttribute('content'));
+    for (const [key, val] of metaSnapshot || readMeta()) {
       if (!val) continue;
       if (key === 'citation_author') names.push(val);
       const suffix = key.match(/^citation_author_(\w+)$/)?.[1];
@@ -1642,7 +1775,7 @@
   function personProfileFromPage(site) {
     const id = profileId(location.href);
     if (site !== 'campus' && !id.startsWith(`${site}:`)) return null;
-    if (isVerificationPage(document.body?.innerText || '')) return null;
+    if (isVerificationPage(bodySample(500))) return null;
     const items = readJsonLd();
     const page = items.find((n) => jsonLdTypes(n).includes('profilepage'));
     const people = items.filter((n) => jsonLdTypes(n).includes('person'));
@@ -1727,10 +1860,26 @@
     return changed;
   }
 
+  // Bounded text sampling avoids forcing layout with body.innerText on long articles.
+  function bodySample(limit) {
+    const body = document.body;
+    if (!body || !document.createTreeWalker) return (body?.innerText || '').slice(0, limit);
+    const walker = document.createTreeWalker(body, 4 /* SHOW_TEXT */);
+    let value = '';
+    for (let text; value.length < limit && (text = walker.nextNode());) {
+      if (!text.parentElement?.matches('script, style, template, noscript')) value += text.data.slice(0, limit - value.length) + ' ';
+    }
+    return value;
+  }
+
   function extractPaper(emailButtons) {
-    // Leave this navigation untracked until the publisher replaces the interstitial.
-    const bodyText = document.body?.innerText || '';
-    if (NON_PAPER_HOST_PATTERN.test(location.hostname) || isVerificationPage(bodyText)) return null;
+    if (NON_PAPER_HOST_PATTERN.test(location.hostname) || isVerificationPage(bodySample(500))) return null;
+    metaSnapshot = readMeta();
+    try { return parseArticle(emailButtons); }
+    finally { metaSnapshot = null; }
+  }
+
+  function parseArticle(emailButtons) {
     const jsonLdItems = readJsonLd();
     const jsonLd = findArticleJsonLd(jsonLdItems);
     const canonicalUrl = normalizeUrl(
@@ -1767,8 +1916,8 @@
       /讨论/,
       /参考文献/,
     ];
-    const paperMarkerCount = paperMarkerPatterns.filter((pattern) => pattern.test(bodyText)).length;
-    const hasPaperWords = paperMarkerCount >= 2;
+    const sample = hasCitationTitle || (doi && authors.length) ? '' : bodySample(24000);
+    const hasPaperWords = sample && paperMarkerPatterns.filter((pattern) => pattern.test(sample)).length >= 2;
     const pathLooksLikeList = /\/(?:search|results?|category|categories|topic|topics|issue|issues|archive|archives|authors?|collections?)(?:\/|$)/i.test(location.pathname);
     const articleType = jsonLdTypes(jsonLd);
     const isScholarlyJsonLd = articleType.some((type) => /^(?:scholarlyarticle|medicalscholarlyarticle|chapter|bookchapter)$/.test(type));
@@ -1863,13 +2012,30 @@
     return stored;
   }
 
+  // Keep the original array and its live listener. A tiny revision lets focus and
+  // pageshow catch up on a missed signal without copying megabytes on every check.
+  function historyRevision() {
+    if (typeof GM_getValue !== 'function') return;
+    try {
+      const value = GM_getValue(REVISION_KEY, null);
+      if (value === null || typeof value === 'string') return value;
+    } catch { /* Legacy stores always use the full read path. */ }
+  }
+
   function loadRecords() {
-    syncRecords(readRecords());
+    const revision = historyRevision();
+    if (revision && revision === loadedRevision) return;
+    const next = readRecords();
+    syncRecords(next, Boolean(revision && loadedRevision));
+    loadedRevision = revision || '';
   }
 
   // A notification is not a page visit. Never write a snapshot back here.
-  function syncRecords(next) {
-    if (!Array.isArray(next) || JSON.stringify(records) === JSON.stringify(next)) return;
+  function syncRecords(next, changed = false) {
+    if (!Array.isArray(next) || next === records) return;
+    if (!changed && records.length === next.length && records.every((record, i) =>
+      record === next[i] || (record.key === next[i]?.key && JSON.stringify(record) === JSON.stringify(next[i])))) return;
+    dataGeneration++;
     records = next;
     if (currentPaper) {
       const latest = findRecordForPaper(currentPaper);
@@ -1883,23 +2049,26 @@
   }
 
   function catchUp() {
-    try { syncRecords(readRecords()); }
+    try { loadRecords(); }
     catch { widget?.showToast(text.storageError); }
   }
 
   function refreshVisiblePage() {
-    if (document.hidden || document.prerendering) return;
+    if (document.hidden || document.prerendering || (!routeActive && !libraryMode)) return;
     // Storage events and publisher DOM updates are independent. Read both on return.
     catchUp();
-    scheduleTrack(0);
+    if (!libraryMode) scheduleTrack(0);
   }
 
   function listenForHistory() {
+    if (listening) return;
+    listening = true;
     if (typeof GM_addValueChangeListener === 'function') {
       try {
         GM_addValueChangeListener(STORAGE_KEY, (_key, _old, next, remote) => {
           if (remote === false) return;
-          if (Array.isArray(next)) syncRecords(next);
+          loadedRevision = ''; // A concurrent writer may not have published its marker yet.
+          if (Array.isArray(next)) syncRecords(next, true);
           else catchUp();
         });
       } catch { /* Activation still re-reads the shared history. */ }
@@ -1909,10 +2078,12 @@
       });
     }
     let settled;
-    const activate = () => {
+    const activate = (event) => {
+      if (event?.persisted || event?.type === 'resume') pageDirty = true;
       clearTimeout(settled);
       if (document.hidden) return;
       refreshVisiblePage();
+      if (libraryMode || !routeActive || (pageObserver && !pageDirty && trackedRecord)) return;
       const token = navigationToken;
       // A restored page can become visible before its storage or article is ready.
       settled = setTimeout(() => { if (token === navigationToken) refreshVisiblePage(); }, 550);
@@ -1924,10 +2095,19 @@
   }
 
   async function saveRecords() {
+    dataGeneration++;
     records.sort((a, b) => String(b.lastSeenAt).localeCompare(String(a.lastSeenAt)));
     if (records.length > MAX_RECORDS) records = records.slice(0, MAX_RECORDS);
     if (typeof GM_setValue === 'function') {
+      loadedRevision = '';
       await GM_setValue(STORAGE_KEY, records);
+      if (historyRevision() !== undefined) {
+        const revision = `${Date.now()}:${Math.random()}`;
+        try {
+          await GM_setValue(REVISION_KEY, revision);
+          loadedRevision = revision;
+        } catch { /* The array write succeeded; retain the listener and full-read fallback. */ }
+      }
     } else {
       // Never write collected profile details to storage readable by the host site.
       localStorage.setItem(STORAGE_KEY, JSON.stringify(records.map(({ authorDetails, ...paper }) => paper)));
@@ -2013,6 +2193,10 @@
       open: 'View saved papers', heading: 'Saved papers', close: 'Close', language: 'Language', auto: 'Follow browser',
       appearance: 'Appearance', light: 'Light', dark: 'Dark', onlineIcons: 'Online school icons', enabled: 'On', disabled: 'Off',
       settings: 'Settings', iconPrivacy: 'Look up school names with ROR and website icons with Google. Cached results stay available when off.',
+      maximize: 'Open library in a new tab', library: 'Library', explore: 'Browse by', local: 'Stored locally',
+      panes: { papers: 'All papers', revisited: 'Opened again', author: 'Scholars', institution: 'Institutions', location: 'Locations', journal: 'Journals', publisher: 'Publishers', settings: 'Settings' },
+      searchPapers: 'Search title, author, journal or DOI', searchIndex: 'Search this list', noMatch: 'No matches. Try a different search.',
+      byPapers: 'Most papers', byName: 'Name A–Z', byVisit: 'Recently opened', columnPapers: 'Papers', noEntries: 'No entries in this view yet.',
       preferenceError: 'Could not save the setting.',
       csv: 'Export CSV', json: 'Export JSON', clear: 'Clear history', delete: 'Delete paper', back: 'All papers',
       sort: 'Sort by', group: 'Group by', none: 'None', recent: 'Last opened', count: 'Open count',
@@ -2042,6 +2226,10 @@
       open: '查看已记录论文', heading: '已记录论文', close: '关闭', language: '语言', auto: '跟随浏览器',
       appearance: '外观', light: '浅色', dark: '深色', onlineIcons: '在线校徽', enabled: '开启', disabled: '关闭',
       settings: '设置', iconPrivacy: '向 ROR 查询学校名，向 Google 查询官网图标。关闭后仍可使用已有缓存。',
+      byPapers: '论文数从多到少', byName: '名称顺序', byVisit: '最近打开优先', columnPapers: '论文数', noEntries: '这个分类还没有记录。',
+      maximize: '在新标签页打开论文库', library: '论文库', explore: '浏览', local: '保存在本机',
+      panes: { papers: '全部论文', revisited: '多次打开', author: '学者', institution: '单位', location: '地点', journal: '期刊', publisher: '出版社', settings: '设置' },
+      searchPapers: '搜索题名、作者、期刊或 DOI', searchIndex: '搜索当前列表', noMatch: '没有匹配的记录，试试其他关键词。',
       preferenceError: '设置保存失败。',
       csv: '导出 CSV', json: '导出 JSON', clear: '清空记录', delete: '删除论文', back: '全部论文',
       sort: '排序', group: '分组', none: '不分组', recent: '打开时间', count: '打开次数',
@@ -2115,11 +2303,14 @@
   }
 
   function institutionDomain(payload, name, country, labels = {}, details = {}) {
+    // ROR uses HK for these institutions, also when a byline ends in Hong Kong, China.
+    const registryCountry = country === 'CN' && ['Hong Kong Polytechnic University', 'University of Hong Kong',
+      'Chinese University of Hong Kong', 'Hong Kong University of Science and Technology'].includes(schoolNames(name, country)?.en) ? 'HK' : country;
     const matches = [];
     for (const item of values(payload?.items)) {
       if (item.status !== 'active' || !item.types?.includes('education')) continue;
       if (!item.names?.some((n) => !n.types?.includes('acronym') && institutionKey(n.value, country) === institutionKey(name, country))) continue;
-      if (country && !item.locations?.some((l) => l.geonames_details?.country_code === country)) continue;
+      if (registryCountry && !item.locations?.some((l) => l.geonames_details?.country_code === registryCountry)) continue;
       const site = item.links?.find((link) => link.type === 'website')?.value;
       if (!/^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(site)) continue;
       try {
@@ -2422,6 +2613,15 @@
 
   // Small local copy of the site icon from https://www.psu.edu/favicon.ico.
   const pennStateIcon = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABwAAAAcBAMAAACAI8KnAAAAMFBMVEXt8fcgQX3+/v6Xr9AvT4exx+JSbp7////+/v4ILG5zirGIm7x0m8mysswAAAATN3VtAeAZAAAAEHRSTlP5/g3+/v7+WZn7/v7+CgD+q58uYAAAAXxJREFUeNotkEFIFGEYQN/8O4uhy9pshGUHp6WgLnvZRYRANoVUWGk86G1hbyVexEOEiHiSThEpkpAkmoJ4cK4q0kR0M9BOniaZgkWKj8amEdrc38N6fDze5RlBisLI1ee80D+nKCb2FuOts4Fr+T+79dGz12TpfKy11noxGnMmjGo2Pk1nANLH8zWTkR6/JGSQzPXqnAkH3x8WlfDk2H6DCajJIczlpRNAATS7nJdXbcAEkkMxUJYVUNC9FvO+wtPphl1Lkfj1j/63jVbjnHubDNLAQZK4NYcK/FY1F+r5YcADFH9dxm2fH+1QdlVpdjm5Grzi8FEx7ZBou+kf3vp69K1+cENFW2RtzFDHdObDSAUEVVotq6OXDWvuZU6l+mZOgaad9a4v8yBZ2wgtS78LIxWIIRH3Z2dI320Ju10PkZy9YVlRYaEpEDGEiNv/7Tveku96ICK5e6b+5KhARBCRQMY/fL7i50REAanCxMcHz0zvcg77xW1VKXnABcgDmgdy7PnHAAAAAElFTkSuQmCC';
+  // 32 px site icon for www.polyu.edu.hk (ROR 0030zas98). Also overrides an old negative cache entry.
+  const polyuIcon = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAMFBMVEVHcEyeJDWeJDWeJDWeJDWeJDWeJDWeJDWeJDWeJDWeJDWeJDWeJDWeJDWeJDWeJDUFXL9xAAAAD3RSTlMAs0PjoHFdzo6DLA3BG/KUVo9SAAABJklEQVQ4jYVTWZbEIAhEibuG+992AJc26fYNPyFWSQGVAOyRozGpwDESabgTftEIe8aNtUiER/ziZ7mJ8g+ViQME1sD4xg3jEWaFhhS/8QQ3GS2AWelf96N0GXQKswQ3HJTB4cfRh5Fzy5qkiT8YkbuiIIxinajIof+MVWkWLkjKCIzTPRlygkpyvEMq8u690i7tF2U+aPdywXUc+/IMEBcTeVwutX5fMuHthNwkFZGNsEnk2CU0sGj/Rt8d6H3ZgpUtBxGhendRmcAVSVWGB9Uxe6xFuGKH02Q1s5Li+CyqWvlaNW8/Ly/qf2YNO9O027/xzmjdqMBNTv8fjGrH53z9wplR/XB6a/oRblY44GyHbM/qAn7iy4Ujvn5ef8LZ1GSMe/7+fwiBFuspMq71AAAAAElFTkSuQmCC';
+  // Downsampled official site icon: https://www.tongji.edu.cn/images/favicon.png
+  const tongjiIcon = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgBAMAAACBVGfHAAAAMFBMVEUAAABel8plnM2Qttry9PpSj8auzOQaabQqdLiKs9lXk8krdLYA//8ud7o9gsAAAP8fOMRNAAAAEHRSTlMAWycnC5Ee4adM4RkBYJkB4eUtBwAAAg5JREFUeNo9wc1Lk3EAB/Dv7/c8bjq3npdtD6KUz5456aDptt5f6Bm16hA6Za0IkkkdrEOMLp2ChOjWwf4AWRBEh2ggdXLtCQJzFFMYib3gJpZGS59n5lzOZ+vW50MAqJp8KGiZSa8DAAWgubfM6fQ1RoQGEAC+3j/OVY26GjUdAECKuCkBJEL3ySoAuGW5RRAEMZ4iMTsAMtxKhe6AxSMC7rhGtYMzvj5q66yFOBcTTqnMitThfW+oF1OFVeuRK9UFQgZ/VvuSwd8r/SMJrnPrPMI9rKjYAXCjvBOEh+8s4YWaCoB1kC7Ks6Uvx1xdTZun5oIf23dL5REawtqO/TGv9IqiZ5S1Z9jIpFee+s5lkI+eKNQBVuWdhV+VhxtPtw23DoAqlmbNXFyo6PezH3iiNuiw/S4ejb94ae6ca0khBkQUaYwwbXQMhxOq6CU0opuxT+qgWHjw9XiCdfAMAvWT4z3FC2ttjtrpJxuEvs3snzjaeGfOMpX+b6YRolFPIFtNbtfBvr6eGjiQZnJGUV++k4uIbxy3nnV3/CDlG4VWWeL/WmHMbsbv1QgEJTgVtQFksibIwnNwA1LQL51RFNdEULjNgzEXw9aKY6kJlWUiYg5MveGYF/PRoSXSfjk7XwUDGM27un+9XM9ztnwdFHhV8nvx2btHSOamAQAcyCWB9whDMv6je69GRNmuAfgHJTu0m1K8VdsAAAAASUVORK5CYII=';
+  const bundledSchools = new Map([
+    ['Pennsylvania State University', { icon: pennStateIcon, website: 'https://www.psu.edu/' }],
+    ['Hong Kong Polytechnic University', { icon: polyuIcon, website: 'https://www.polyu.edu.hk/' }],
+    ['Tongji University', { icon: tongjiIcon, website: 'https://www.tongji.edu.cn/' }],
+  ]);
 
   const platformArt = {
     orcid: '<circle cx="12" cy="12" r="11.7" fill="#91b715"/><path fill="white" d="M6 9h1.7v9H6zm4-2h4.2a5.5 5.5 0 010 11H10zm1.7 1.6v7.8h2.5a3.9 3.9 0 000-7.8z" fill-rule="evenodd"/><circle fill="white" cx="6.85" cy="6.4" r="1.1"/>',
@@ -2453,11 +2653,77 @@
     return '';
   }
 
+  // Build a directory only when it is visited. Never group people by a bare name.
+  function libraryDirectory(rows, type, locale) {
+    const entries = new Map();
+    const add = (id, row, target, caption) => {
+      if (!entries.has(id)) entries.set(id, { ...target, count: 0, caption, lastSeenAt: row.lastSeenAt || '' });
+      const entry = entries.get(id);
+      if (entry.lastRow !== row) { entry.lastRow = row; entry.count++; }
+      if (!entry.caption) entry.caption = caption;
+      if (row.lastSeenAt > entry.lastSeenAt) entry.lastSeenAt = row.lastSeenAt;
+    };
+    if (type === 'author') {
+      for (const { refs } of authorIndex(rows).groups) {
+        const { author, row, index } = refs[0];
+        const unit = authorUnits(author)[0];
+        const caption = unit ? displayName('institution', unit.name, locale, affiliationTarget(unit)) : row.title;
+        entries.set(refs, { label: author.name, row, index, caption, count: refs.length, lastSeenAt: row.lastSeenAt || '',
+          aliases: unique(refs.flatMap((ref) => [ref.author.name, ...values(ref.author.aliases)])).join(' ') });
+      }
+    } else {
+      for (const row of rows) {
+        if (type === 'journal' || type === 'publisher') {
+          if (row[type]) add(venueKey(row[type]), row, { label: row[type] }, type === 'journal' ? row.publisher : '');
+          continue;
+        }
+        for (const author of displayAuthors(row)) {
+          for (const unit of authorUnits(author)) {
+            const country = unit.locations.find((p) => p.kind === 'country');
+            if (type === 'institution') {
+              const target = affiliationTarget(unit);
+              const address = unit.locations.map((p) => displayName('location', placeLabel(p, unit), locale, affiliationTarget(unit, p)));
+              if (unit.locality) address.unshift(displayName('location', unit.locality, locale, {kind: 'city', country: target.country}));
+              target.aliases = [unit.locality, ...unit.locations.map((p) => placeLabel(p, unit))].join(' ');
+              add(unitKey(unit), row, target, unique(address).join(' · '));
+            } else if (type === 'location') {
+              for (const place of unit.locations) {
+                const target = affiliationTarget(unit, place);
+                const caption = target.kind === 'country' ? text.country : country && displayName('location', country.name, locale, affiliationTarget(unit, country));
+                add(`${target.kind}:${target.country}:${venueKey(target.label)}`, row, target, caption);
+              }
+            }
+          }
+        }
+      }
+    }
+    return Array.from(entries.values(), (entry) => {
+      const shown = displayName(type, entry.label, locale, entry);
+      const alternate = displayName(type, entry.label, locale === 'en' ? 'zh' : 'en', entry);
+      return { ...entry, shown, searchKey: venueKey([shown, alternate, entry.label, entry.aliases, entry.caption].join(' ')) };
+    });
+  }
+
+  const libraryArt = {
+    papers: 'M5 3h10l4 4v14H5z M14 3v5h5M9 12h6M9 16h5',
+    revisited: 'M3 11a9 9 0 1 1 2 7M3 6v5h5M12 7v5l3 2',
+    author: 'M15.5 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM5 20v-1a7 5 0 0 1 14 0v1',
+    institution: 'M2 9l10-6 10 6H2ZM5 12v6m5-6v6m4-6v6m5-6v6M3 21h18',
+    location: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+    journal: 'M4 4h16v16H4zM8 4v16M11 9h6m-6 4h4',
+    publisher: 'M4 20V4m5 16V4m4 1 4-1 4 15-4 1z',
+    search: 'M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM16 16l5 5',
+    maximize: 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5M14 10l6-6M4 20l6-6',
+    storage: 'M3 15h18v5H3zM3 15 6 5h12l3 10M7 17.5h.1',
+  };
+  const libraryIcon = (name) => `<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${libraryArt[name]}"/></svg>`;
+
   function createWidget() {
     if (widget || !document.body) return widget;
 
     const host = document.createElement('div');
     host.id = 'paper-reading-tracker-widget';
+    if (libraryMode) host.dataset.library = 'true';
     const shadow = host.attachShadow({ mode: 'closed' });
     shadow.innerHTML = `
       <style>
@@ -2571,6 +2837,10 @@
         .publication, .visit-log { font-size: 12px; line-height: 1.45; color: var(--muted); font-variant-numeric: tabular-nums; }
         .publication { margin: 8px 0; }
         .publication-head { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; justify-content: space-between; }
+        .timeline-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--strong-link); background: transparent; min-height: 28px; padding: 2px 4px; border: none; font-size: 12px; }
+        .timeline-toggle::after { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+        .timeline-toggle[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
+        .publication-head .issue-date { margin-left: auto; }
         .duration { color: var(--strong-link); font-weight: 550; }
         .duration strong { margin-inline-start: 6px; color: var(--ink); font-size: 15px; font-weight: 700; }
         .timeline { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); list-style: none; padding: 0; margin: 6px 0 0; max-width: calc(148px * var(--steps)); }
@@ -2636,6 +2906,90 @@
           .actions button, select { padding-inline: 5px; }
           .list { padding-inline: 12px; min-height: 100px; }
         }
+        .maximize { display: grid; place-items: center; width: 32px; height: 32px; color: var(--control); border-radius: 7px; }
+        .maximize:hover { color: var(--active); background: var(--hover); }
+        .settings-open .maximize, .settings-open .library-search, .settings-open .index-tools { display: none; }
+        :host([data-library]) { --side: 238px; --side-bg: #f4f7fb; --content-pad: max(36px, (100% - 1040px) / 2); }
+        :host([data-library][data-theme="dark"]) { --side-bg: #101823; }
+        :host([data-library]) :is(.button, .close, .maximize, .settings-button) { display: none; }
+        :host([data-library]) .panel { inset: 0 0 0 var(--side); max-height: none; width: auto; border: none; border-radius: 0; box-shadow: none; }
+        .library-side { position: fixed; inset: 0 auto 0 0; width: var(--side); display: flex; flex-direction: column; background: var(--side-bg); color: var(--ink); border-right: 1px solid var(--line); padding: 32px 16px 20px; overflow: auto; }
+        .library-brand { display: flex; align-items: center; gap: 10px; margin: 0 12px 32px; font-weight: 700; font-size: 20px; letter-spacing: -.035em; white-space: nowrap; }
+        .library-brand svg { width: 32px; height: 32px; flex: none; }
+        .library-side nav { display: flex; flex-direction: column; gap: 4px; }
+        .nav-label { font-size: 12px; font-weight: 600; color: var(--muted); margin: 20px 12px 6px; }
+        .library-side button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 0 13px; min-height: 42px; border: 0; background: transparent; font-size: 14px; font-weight: 500; text-align: start; }
+        .library-side button:hover { background: var(--hover); }
+        .library-side button[aria-current="page"] { color: var(--active); background: var(--pressed); font-weight: 650; }
+        .library-side button svg { flex: none; }
+        .library-side [data-pane="settings"] { margin-top: auto; flex: none; }
+        .library-local { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; margin: 16px 12px 0; padding-top: 18px; border-top: 1px solid var(--line); }
+        .library-local small { font-size: 12px; margin-left: auto; font-variant-numeric: tabular-nums; }
+        :host([data-library]) .header { padding: 30px var(--content-pad) 20px; gap: 16px; }
+        :host([data-library]) .header strong { font-size: 26px; line-height: 1.35; letter-spacing: -.025em; }
+        .header .view-count { font-size: 15px; font-weight: 500; color: var(--muted); margin-inline-start: 12px; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+        .library-search { width: min(350px, 100%); gap: 9px; height: 40px; background: var(--side-bg); padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; }
+        .library-search:focus-within { border-color: var(--focus); outline: 2px solid var(--pressed); background: var(--surface); }
+        .library-search input { font-size: 14px; min-width: 0; flex: 1; outline: none; border: none; background: transparent; color: var(--ink); }
+        .library-search input::placeholder { color: var(--muted); opacity: 1; }
+        .library-search kbd { border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font-size: 11px; }
+        :host([data-library]) .browse-controls, .index-tools { padding: 0 var(--content-pad) 16px; gap: 12px; }
+        :host([data-library]) .browse-controls select, .index-tools select { font-size: 13px; padding-inline: 9px; }
+        .index-tools { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+        .index-tools small { margin-left: auto; font-size: 13px; color: var(--muted); }
+        :host([data-library]) .list { flex: 1; padding: 0 var(--content-pad) 48px; counter-reset: entry; }
+        :host([data-library]) .record { position: relative; padding: 22px 0 19px 46px; counter-increment: entry; }
+        :host([data-library]) .record::before { content: counter(entry, decimal-leading-zero); position: absolute; left: 0; top: 27px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted); }
+        :host([data-library]) .title { font-size: 18px; line-height: 1.45; letter-spacing: -.01em; }
+        :host([data-library]) .author-row { margin: 7px 0; }
+        :host([data-library]) .venue, :host([data-library]) .author-button, :host([data-library]) .venue-button { font-size: 14px; }
+        :host([data-library]) .visit-log, :host([data-library]) .publication { margin: 8px 0 0; font-size: 13px; }
+        :host([data-library]) .publication-head { justify-content: start; gap: 6px 20px; }
+        :host([data-library]) .issue-date { margin-left: 0; }
+        :host([data-library]) :is(.settings-page, .actions) { padding-inline: var(--content-pad); }
+        :host([data-library]) .setting { padding: 22px 0; font-size: 16px; }
+        :host([data-library]) .setting small { font-size: 14px; }
+        :host([data-library]) .empty { padding-block: 14vh; font-size: 16px; }
+        :host([data-library]) .author-summary, :host([data-library]) .venue-summary { padding-block: 24px; }
+        :host([data-library]) h2 { font-size: 22px; }
+        .catalog-row { position: relative; display: grid; grid-template-columns: minmax(0,1fr) minmax(0, .85fr) 68px; align-items: center; gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+        .catalog-row:hover { background: var(--side-bg); }
+        .catalog-row button { font-size: 15px; font-weight: 600; line-height: 1.5; justify-self: start; }
+        .catalog-row button::after { content: ''; position: absolute; inset: 0; }
+        .catalog-row .unit-crest { width: 22px; height: 22px; margin-right: 10px; vertical-align: -5px; }
+        .catalog-note { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+        .catalog-count { text-align: right; color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; }
+        @media (min-width: 1260px) {
+          :host([data-library]) .record { display: grid; grid-template-columns: minmax(0,1fr) 340px; gap: 0 22px; }
+          :host([data-library]) .record > :is(.title-line,.author-row,.venue) { grid-column: 1 / -1; }
+          :host([data-library]) .visit-log { grid-column: 2; }
+          :host([data-library]) .visit-entry { grid-template-columns: 12px 6.3em minmax(0,1fr) auto 14px; column-gap: 4px; }
+        }
+        @media (max-width: 980px) {
+          :host([data-library]) { --side: 74px; --content-pad: 24px; }
+          .library-side { padding-inline: 10px; }
+          .library-side button { justify-content: center; }
+          .library-side :is(span, .nav-label, .library-local) { display: none; }
+          .library-brand { margin-inline: auto; }
+        }
+        @media (max-width: 700px) {
+          :host([data-library]) { --side: 0px; --content-pad: 16px; }
+          :host([data-library]) .panel { top: 58px; }
+          .library-side { padding: 8px; inset: 0 0 auto; height: 58px; width: auto; flex-direction: row; align-items: center; border: 0; border-bottom: 1px solid var(--line); }
+          .library-brand { display: none; }
+          .library-side nav { flex-direction: row; gap: 2px; flex: 1; }
+          .library-side button { width: auto; flex: 1; min-width: 36px; padding: 0 6px; }
+          .library-side [data-pane="settings"] { margin: 0; }
+          :host([data-library]) .header { padding-block: 16px 12px; gap: 10px; }
+          :host([data-library]) .header strong { font-size: 21px; }
+          .library-search { width: 100%; order: 4; }
+          .library-search kbd { display: none; }
+          :host([data-library]) .record { padding-left: 0; }
+          :host([data-library]) .record::before { display: none; }
+          .catalog-row { grid-template-columns: minmax(0,1fr) auto; gap: 2px 12px; }
+          .catalog-note { grid-column: 1; grid-row: 2; }
+          .catalog-count { grid-column: 2; grid-row: 1 / 3; }
+        }
       </style>
       <button type="button" class="button" aria-expanded="false" aria-controls="history">
         <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
@@ -2657,6 +3011,7 @@
           <button type="button" class="author-back hidden" data-label="back"></button>
           <strong id="settings-heading" class="settings-only" data-label="settings"></strong>
           <button type="button" class="settings-only settings-back" data-label="previous"></button>
+          <a class="maximize" target="_blank" rel="noopener noreferrer" href="${LIBRARY_URL}">${libraryIcon('maximize')}</a>
           <button type="button" class="settings-button" aria-controls="settings-page"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M10 2h4l.5 2.3 1.2.5 2-1.2 2.7 2.7-1.2 2 .5 1.2L22 10v4l-2.3.5-.5 1.2 1.2 2-2.7 2.7-2-1.2-1.2.5L14 22h-4l-.5-2.3-1.2-.5-2 1.2-2.7-2.7 1.2-2-.5-1.2L2 14v-4l2.3-.5.5-1.2-1.2-2 2.7-2.7 2 1.2 1.2-.5Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
           <button type="button" class="close"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M4 4l10 10M14 4 4 14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
         </div>
@@ -2737,9 +3092,9 @@
       };
       showName(cached?.labels);
       if (type === 'institution') {
-        const bundled = institutionKey(label) === institutionKey('Pennsylvania State University');
-        const src = bundled ? pennStateIcon : localLogo(unit?.logo) || localLogo(cached?.icon);
-        const website = bundled ? 'https://www.psu.edu/' : cached?.website;
+        const bundled = bundledSchools.get(schoolNames(label, context.country)?.en);
+        const src = bundled?.icon || localLogo(unit?.logo) || localLogo(cached?.icon);
+        const website = bundled?.website || cached?.website;
         if (website) context.onSite?.(website);
         const needSite = Boolean(context.onSite && !website && !unit?.url && (!cached || (cached.icon && !('website' in cached))));
         const load = key && (!src && !cached || needSite) && onlineLogos() && lookupName(unit);
@@ -2792,6 +3147,12 @@
     const direction = shadow.querySelector('.direction');
     const roleFilter = shadow.querySelector('.role-filter');
     const trail = [];
+    const maximize = shadow.querySelector('.maximize');
+    let pane = 'papers';
+    let search, sidebar, indexTools, indexOrder, searchTimer;
+    let directoryGeneration = -1;
+    const directories = new Map();
+    const paperKeys = new WeakMap();
     let detail = null;
     let limit = 80;
     const el = (tag, cls, content) => {
@@ -2914,6 +3275,7 @@
       });
       return section;
     };
+    const timelineChoices = new Map();
     const publicationTimeline = (row) => {
       const entries = timelineEntries(row);
       if (!entries.length) return null;
@@ -2926,10 +3288,16 @@
         total.append(el('strong', '', text.days(duration)));
         header.append(total);
       }
-      if (row.publishedDate && (row.availableOnlineDate || row.versionOfRecordDate)) {
-        header.append(el('span', 'issue-date', `${text.published} ${row.publishedDate}`));
-      }
-      if (header.childElementCount) section.append(header);
+      const publication = ['publishedDate', 'versionOfRecordDate', 'availableOnlineDate'].find((key) => row[key]);
+      if (publication) header.append(el('span', 'issue-date', `${text[publication.slice(0, -4)]} ${row[publication]}`));
+      section.append(header);
+      if (entries.length === 1 && publication === entries[0].field) return section;
+      const expanded = timelineChoices.get(row.key) ?? (trackedRecord?.key === row.key);
+      const toggle = el('button', 'timeline-toggle', text.timeline);
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.setAttribute('aria-label', `${text.timeline}: ${row.title || text.untitled}`);
+      header.append(toggle);
+      if (!expanded) return section;
       if (entries.length === 1) {
         const [{field, date}] = entries;
         section.append(el('span', 'single-date', `${text[field.slice(0, -4)]} ${date}`));
@@ -3084,6 +3452,7 @@
 
     const controlSelector = (target) => {
       if (target.dataset.venue) return `[data-venue="${target.dataset.venue}"]`;
+      if (target.matches('.timeline-toggle')) return '.timeline-toggle';
       if (target.dataset.authorIndex != null) return `[data-author-index="${target.dataset.authorIndex}"]`;
       return target.matches('.delete-button') ? '.delete-button' : target.matches('summary') ? 'summary' : '.title';
     };
@@ -3115,8 +3484,8 @@
           const id = JSON.stringify([key, number]);
           node.dataset.viewId = id;
           const prior = old.get(id);
-          const log = node.querySelector('details');
-          if (log && prior?.querySelector('details[open]')) log.open = true;
+          const log = node.querySelector('details.visit-log');
+          if (log && prior?.querySelector('details.visit-log[open]')) log.open = true;
           if (prior?.isEqualNode(node)) node = prior;
           next.set(id, node);
         }
@@ -3139,9 +3508,156 @@
       } else list.scrollTop = preserve ? scroll : 0;
     };
 
+    function setupLibrary() {
+      document.title = 'Paper Trail';
+      const logo = button.querySelector('svg').cloneNode(true);
+      const favicon = document.createElement('link');
+      favicon.rel = 'icon';
+      favicon.href = `data:image/svg+xml,${encodeURIComponent(logo.outerHTML)}`;
+      document.head.append(favicon);
+      panel.setAttribute('role', 'main');
+      sidebar = el('aside', 'library-side');
+      const brand = el('div', 'library-brand');
+      brand.append(logo, el('span', '', 'Paper Trail'));
+      const nav = el('nav');
+      sidebar.append(brand, nav);
+      for (const kind of Object.keys(text.panes)) {
+        if (kind === 'author') nav.append(el('div', 'nav-label'));
+        const control = el('button');
+        control.dataset.pane = kind;
+        if (kind === 'settings') control.append(settingsButton.querySelector('svg').cloneNode(true));
+        else control.innerHTML = libraryIcon(kind);
+        control.append(el('span'));
+        control.addEventListener('click', () => selectPane(kind));
+        (kind === 'settings' ? sidebar : nav).append(control);
+      }
+      const storage = el('div', 'library-local');
+      storage.innerHTML = libraryIcon('storage');
+      storage.append(el('span'), el('small'));
+      sidebar.append(storage);
+      shadow.insertBefore(sidebar, panel);
+      const bar = el('label', 'library-search');
+      bar.innerHTML = libraryIcon('search');
+      search = el('input');
+      search.type = 'search';
+      search.autocomplete = 'off';
+      search.spellcheck = false;
+      search.setAttribute('aria-keyshortcuts', 'Control+k Meta+k');
+      bar.append(search, el('kbd', '', 'Ctrl K'));
+      panel.querySelector('.header').append(bar);
+      indexTools = el('div', 'index-tools hidden');
+      indexOrder = el('select');
+      for (const key of ['byPapers', 'byName', 'byVisit']) {
+        const option = el('option');
+        option.value = key;
+        indexOrder.append(option);
+      }
+      indexTools.append(indexOrder, el('small'));
+      panel.insertBefore(indexTools, list);
+      search.addEventListener('input', () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(resetList, 100);
+      });
+      indexOrder.addEventListener('change', resetList);
+      document.addEventListener('keydown', (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+          event.preventDefault();
+          if (settingsState) leaveSettings();
+          search.focus();
+          search.select();
+        }
+      });
+    }
+
+    function selectPane(kind) {
+      clearTimeout(searchTimer);
+      if (kind === 'settings') return openSettings();
+      if (settingsState) leaveSettings(false);
+      pane = kind;
+      detail = null;
+      trail.length = 0;
+      search.value = '';
+      roleFilter.value = 'all';
+      group.value = 'none';
+      resetList();
+    }
+
+    function libraryChrome() {
+      const active = settingsState ? 'settings' : detail?.type || pane;
+      for (const control of sidebar.querySelectorAll('[data-pane]')) {
+        const kind = control.dataset.pane;
+        const label = text.panes[kind];
+        control.title = label;
+        control.setAttribute('aria-label', label);
+        control.querySelector('span').textContent = label;
+        if (active === kind) control.setAttribute('aria-current', 'page');
+        else control.removeAttribute('aria-current');
+      }
+      sidebar.querySelector('nav').setAttribute('aria-label', text.library);
+      sidebar.querySelector('.nav-label').textContent = text.explore;
+      sidebar.querySelector('.library-local span').textContent = text.local;
+      sidebar.querySelector('.library-local small').textContent = `${records.length} / ${MAX_RECORDS}`;
+      const catalog = !detail && !['papers','revisited'].includes(pane);
+      shadow.querySelector('.browse-controls').classList.toggle('hidden', catalog);
+      indexTools.classList.toggle('hidden', !catalog);
+      indexTools.querySelector('small').textContent = text.panes.papers;
+      indexTools.querySelector('small').textContent = text.columnPapers;
+      for (const option of indexOrder.options) option.textContent = text[option.value];
+      search.placeholder = catalog ? text.searchIndex : text.searchPapers;
+      search.setAttribute('aria-label', search.placeholder);
+      document.title = `${text.panes[active]} · Paper Trail`;
+      return catalog;
+    }
+
+    function libraryHeading(count) {
+      const heading = shadow.querySelector('#heading');
+      heading.textContent = text.panes[detail?.type || pane];
+      heading.append(el('span', 'view-count', detail ? text.paperCount(count) : String(count)));
+    }
+
+    function renderCatalog(preserve, terms) {
+      const locale = text === messages.zh ? 'zh' : 'en';
+      const key = `${locale}:${pane}`;
+      if (directoryGeneration !== dataGeneration) { directories.clear(); directoryGeneration = dataGeneration; }
+      if (!directories.has(key)) directories.set(key, libraryDirectory(records, pane, locale));
+      const entries = directories.get(key).filter((entry) => terms.every((term) => entry.searchKey.includes(term)));
+      const compare = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' }).compare;
+      const order = indexOrder.value;
+      entries.sort((a,b) => (order === 'byPapers' ? b.count - a.count : order === 'byVisit' ? compare(b.lastSeenAt, a.lastSeenAt) : 0) || compare(a.shown, b.shown));
+      libraryHeading(entries.length);
+      authorBack.classList.add('hidden');
+      shadow.querySelector('.actions').classList.add('hidden');
+      const nodes = entries.slice(0, limit).map((entry) => {
+        const line = el('div', 'catalog-row');
+        let link;
+        if (pane === 'author') {
+          link = el('button', 'author-button', entry.label);
+          link.dataset.authorIndex = String(entry.index);
+          link.dataset.paperKey = entry.row.key;
+        } else link = venueButton(pane, entry.label, entry);
+        const caption = el('span', 'catalog-note', entry.caption || (entry.shown !== entry.label ? entry.label : ''));
+        caption.title = caption.textContent;
+        const count = el('span', 'catalog-count', String(entry.count));
+        count.title = text.paperCount(entry.count);
+        link.setAttribute('aria-description', [caption.textContent, count.title].filter(Boolean).join(' · '));
+        line.append(link, caption, count);
+        return line;
+      });
+      if (!entries.length) nodes.push(el('div', 'empty', terms.length ? text.noMatch : text.noEntries));
+      if (entries.length > limit) {
+        const more = el('button', 'more', `${text.more} · ${limit}/${entries.length}`);
+        more.onclick = () => { limit += 80; render(); };
+        nodes.push(more);
+      }
+      updateList(nodes, preserve);
+      if (pane === 'institution') watchSchools();
+    }
+
     const render = (preserve = true) => {
       if (settingsState) return;
       resetSchools();
+      const terms = search ? venueKey(search.value).split(/\s+/).filter(Boolean) : [];
+      if (libraryMode && libraryChrome()) return renderCatalog(preserve, terms);
       const nodes = [];
       let rows = records;
       const authorView = detail?.type === 'author';
@@ -3174,15 +3690,22 @@
         empty = !rows.length && (!affiliation || roleFilter.value === 'all');
         nodes.push(renderVenue(rows, affiliation));
       }
+      if (libraryMode && !detail && pane === 'revisited') rows = rows.filter((row) => row.visitCount > 1);
+      if (terms.length) rows = rows.filter((row) => {
+        if (!paperKeys.has(row)) paperKeys.set(row, venueKey([row.title, row.doi, row.journal, row.publisher, ...values(row.authors)].join(' ')));
+        return terms.every((term) => paperKeys.get(row).includes(term));
+      });
       authorBack.classList.toggle('hidden', !detail);
-      authorBack.textContent = trail.length > 1 ? text.previous : text.back;
+      authorBack.textContent = libraryMode || trail.length > 1 ? text.previous : text.back;
       shadow.querySelector('.actions').classList.toggle('hidden', Boolean(detail));
       group.parentElement.classList.toggle('hidden', Boolean(detail));
       const mode = detail ? 'none' : group.value;
       const sections = historySections(rows, trackedRecord?.key, sort.value, direction.value, mode, authorView ? 'all' : roleFilter.value);
       const count = new Set(sections.flatMap((section) => section.rows)).size;
-      shadow.querySelector('#heading').textContent = detail ? text.paperCount(count) : `${text.heading} (${count})`;
-      if (!count) nodes.push(el('div', 'empty', empty ? text.noSaved : records.length ? text.noResults : text.empty));
+      if (libraryMode) libraryHeading(count);
+      else shadow.querySelector('#heading').textContent = detail ? text.paperCount(count) : `${text.heading} (${count})`;
+      if (!count) nodes.push(el('div', 'empty', terms.length ? text.noMatch : empty ? text.noSaved : !records.length ? text.empty :
+        roleFilter.value === 'all' ? text.noEntries : text.noResults));
       let rendered = 0;
       draw: for (const section of sections) {
         if (mode !== 'none' && !section.pinned && rendered < limit) {
@@ -3215,9 +3738,12 @@
       }
       const item = target.closest('.record');
       trail.push({ detail, limit, sort: sort.value, direction: direction.value, role: roleFilter.value, group: group.value,
+        query: search?.value, pane,
         scroll: list.scrollTop, panelScroll: panel.scrollTop, id: item?.dataset.viewId, selector: controlSelector(target),
         focus: focusKey(target), offset: target.getBoundingClientRect().top - list.getBoundingClientRect().top,
         expanded: new Set(Array.from(list.querySelectorAll('details[open]'), (log) => log.closest('.record').dataset.viewId)) });
+      clearTimeout(searchTimer);
+      if (search) search.value = '';
       detail = next;
       roleFilter.value = 'all';
       resetList();
@@ -3225,6 +3751,8 @@
     };
     function restoreControls(state) {
       detail = state.detail;
+      pane = state.pane;
+      if (search) search.value = state.query;
       limit = state.limit;
       sort.value = state.sort;
       direction.value = state.direction;
@@ -3259,6 +3787,7 @@
       panel.setAttribute('aria-labelledby', 'settings-heading');
       button.setAttribute('aria-expanded', 'true');
       syncSettings();
+      if (libraryMode) libraryChrome();
       themeChoice.focus({ preventScroll: true });
     }
     function leaveSettings(returnToList = true) {
@@ -3272,10 +3801,11 @@
       render();
       list.scrollTop = scroll;
       panel.scrollTop = panelScroll;
-      settingsButton.focus({ preventScroll: true });
+      (libraryMode ? sidebar.querySelector('[data-pane="settings"]') : settingsButton).focus({ preventScroll: true });
     }
 
     const showPanel = (open) => {
+      if (libraryMode && !open) return;
       if (settingsState) {
         leaveSettings(open);
         if (open) return;
@@ -3290,9 +3820,10 @@
           return;
         }
         resetList();
-        close.focus({ preventScroll: true });
+        if (!libraryMode) close.focus({ preventScroll: true });
       } else {
         if (trail.length) restoreControls(trail[0]);
+        timelineChoices.clear();
         trail.length = 0;
         resetSchools();
         list.replaceChildren();
@@ -3325,6 +3856,7 @@
       const lang = locale === 'zh' ? 'zh-CN' : 'en';
       const labelsChanged = host.lang !== lang;
       text = messages[locale];
+      if (libraryMode && settingsState) libraryChrome();
       menu('open', text.open, () => showPanel(true));
       menu('settings', text.settings, openSettings);
       themeChoice.value = appearance;
@@ -3335,7 +3867,7 @@
       const iconsChanged = online !== lastOnline;
       lastOnline = online;
       if (!labelsChanged) {
-        if (iconsChanged && detail && !panel.classList.contains('hidden')) render();
+        if (iconsChanged && (detail || pane === 'institution') && !panel.classList.contains('hidden')) render();
         return;
       }
       host.lang = lang;
@@ -3344,6 +3876,8 @@
       button.title = text.open;
       button.setAttribute('aria-label', text.open);
       close.title = text.close;
+      maximize.title = text.maximize;
+      maximize.setAttribute('aria-label', text.maximize);
       settingsButton.title = text.settings;
       settingsButton.setAttribute('aria-label', text.settings);
       close.setAttribute('aria-label', text.close);
@@ -3374,6 +3908,21 @@
     languageChoice.addEventListener('change', () => choose(LANGUAGE_KEY, languageChoice.value));
     iconChoice.addEventListener('change', () => choose(LOGOS_KEY, iconChoice.checked));
     list.addEventListener('click', async (event) => {
+      const toggle = event.target.closest('.timeline-toggle');
+      if (toggle) {
+        const key = toggle.closest('.record').dataset.key;
+        const row = records.find((record) => record.key === key);
+        if (!row) return;
+        timelineChoices.set(key, toggle.getAttribute('aria-expanded') !== 'true');
+        for (const item of list.querySelectorAll('.record')) {
+          if (item.dataset.key !== key) continue;
+          const active = item.contains(toggle);
+          const section = publicationTimeline(row);
+          item.querySelector('.publication').replaceWith(section);
+          if (active) section.querySelector('.timeline-toggle')?.focus({ preventScroll: true });
+        }
+        return;
+      }
       const venue = event.target.closest('[data-venue]');
       if (venue) return openDetail({ type: venue.dataset.venue, label: venue.dataset.original, kind: venue.dataset.kind, country: venue.dataset.country }, venue);
       const author = event.target.closest('[data-author-index]');
@@ -3403,7 +3952,9 @@
       if (event.key !== 'Escape') return;
       event.stopPropagation();
       if (settingsState) leaveSettings();
-      else showPanel(false);
+      else if (libraryMode && search.value) { search.value = ''; clearTimeout(searchTimer); resetList(); }
+      else if (libraryMode && trail.length) goBack();
+      else if (!libraryMode) showPanel(false);
     });
     shadow.querySelector('[data-action="csv"]').addEventListener('click', exportCsv);
     shadow.querySelector('[data-action="json"]').addEventListener('click', exportJson);
@@ -3414,6 +3965,12 @@
     });
 
     widget = {
+      setAvailable(visible) {
+        if (!visible && !panel.classList.contains('hidden')) showPanel(false);
+        host.style.display = visible ? '' : 'none';
+        timelineChoices.clear();
+      },
+      openLibrary() { showPanel(true); },
       selectProfile() {
         if (settingsState || detail || panel.classList.contains('hidden') || !matchedProfile) return;
         const ref = profileMatches(matchedProfile)[0];
@@ -3434,6 +3991,7 @@
         toastTimer = setTimeout(() => toast.classList.add('hidden'), 4200);
       },
     };
+    if (libraryMode) setupLibrary();
     syncSettings();
     return widget;
   }
@@ -3581,7 +4139,10 @@
   }
 
   async function trackCurrentPage(token = navigationToken) {
-    if (token !== navigationToken) return;
+    if (libraryMode || !routeActive || token !== navigationToken) return;
+    if (pageObserver?.takeRecords?.().length) pageDirty = true;
+    if (pageObserver && !pageDirty && trackedRecord && trackedToken === token && !pendingEmail) return;
+    pageDirty = Boolean(document.hidden);
     const site = profileSite();
     if (site) {
       const profile = personProfileFromPage(site);
@@ -3635,6 +4196,9 @@
   }
 
   function navigationChanged() {
+    pageObserver?.disconnect();
+    pageObserver = null;
+    pageDirty = true;
     matchedProfile = null;
     profileNotice = '';
     navigationToken += 1;
@@ -3646,7 +4210,7 @@
     trackedRecord = null;
     currentPaper = null;
     widget?.refreshIfOpen();
-    scheduleTrack(1000);
+    activateRoute(true);
   }
 
   function installNavigationHooks() {
@@ -3669,24 +4233,27 @@
   }
 
   function installMutationObserver() {
+    pageObserver?.disconnect();
     const selector = `meta, h1, time, #show-more-btn, script[type="application/ld+json"], ${stateScripts}, ${historyNodes}, ${scienceDirectAuthorGroup}, ${authorNodes}, ${authorCards}, ${noteNodes}, ${contactNodes}, ${affiliationNodes}, ${placeNodes}, ${venueNodes.journal}, ${venueNodes.publisher}, [data-orcid], [data-email]`;
     const relevantText = (node) => {
-      if (node.childElementCount > 12) return false;
+      if (!node || node.childElementCount > 12) return false;
       const value = node.textContent;
       return value?.length <= 700 && (historyHint.test(value) || /show more|显示更多|展开更多/i.test(value));
     };
     const observer = new MutationObserver((mutations) => {
+      if (!routeActive || !document?.documentElement || (pageDirty && trackTimer !== null)) return;
       if (widget && mutations.every((mutation) => hostContainsWidget(mutation.target))) return;
       // Before verification completes, any DOM replacement may reveal the paper.
       // Afterwards ignore unrelated page activity, e.g. ads and navigation menus.
       if (trackedRecord && !pendingEmail) {
-        if (!mutations.some(({ target, addedNodes }) =>
-          document.head?.contains(target) || (target.parentElement || target).closest?.(selector) || target.matches?.(selector) ||
-          (target.nodeType === 3 && relevantText(target)) || Array.from(addedNodes).some((node) =>
+        if (!mutations.some(({ target, addedNodes, removedNodes }) =>
+          document.head?.contains(target) || (target.nodeType === 3 ? target.parentElement : target)?.closest?.(selector) ||
+          (target.nodeType === 3 && relevantText(target)) || relevantText(target.previousElementSibling || target.parentElement?.previousElementSibling) || [...addedNodes, ...removedNodes].some((node) =>
             node.matches?.(selector) || node.querySelector?.(selector) || relevantText(node))
         )) return;
       }
-      scheduleTrack(trackedRecord ? 120 : 650);
+      pageDirty = true;
+      scheduleTrack(document.hidden ? 650 : trackedRecord ? 90 : 220);
     });
     observer.observe(document.documentElement, {
       subtree: true,
@@ -3698,20 +4265,67 @@
         'data-author-id', 'data-author-name', 'data-author-ref', 'data-profile-url', 'data-author-url', 'data-author-link', 'data-href', 'data-url',
         'data-corresponding', 'data-co-first', 'data-equal-contribution', 'data-equal-contrib', 'data-rid'],
     });
+    pageObserver = observer;
   }
 
   function hostContainsWidget(node) {
     return Boolean(widget && node instanceof Node && node.closest?.('#paper-reading-tracker-widget'));
   }
 
-  async function init() {
+  const publisherHost = /(?:^|\.)(?:sciencedirect\.com|scopus\.com|springer\.com|wiley\.com|nature\.com|tandfonline\.com|sagepub\.com|ieee\.org|acm\.org|acs\.org|rsc\.org|iop\.org|aip\.org|aps\.org|ascelibrary\.org|onepetro\.org|geoscienceworld\.org|oup\.com|cambridge\.org|jstor\.org|science\.org|cell\.com|pnas\.org|mdpi\.com|frontiersin\.org|plos\.org|nih\.gov|arxiv\.org|biorxiv\.org|medrxiv\.org|ssrn\.com|openreview\.net|researchgate\.net|semanticscholar\.org|webofscience\.com|cnki\.net|wanfangdata\.com\.cn|cqvip\.com|chinaxiv\.org|sciengine\.com|sciopen\.com)$/i;
+
+  function academicPage() {
+    const { hostname, pathname, search, href } = location;
+    if (NON_PAPER_HOST_PATTERN.test(hostname) || /\.(?:pdf|png|jpe?g|csv|zip)$/i.test(pathname)) return false;
+    if (/(?:orcid\.org|scopus\.com|sciencedirect\.com|researchgate\.net|scholar\.google\.)/i.test(hostname) && profileId(href)) return true;
+    if (/\/(?:search|results?|issue|issues|archives?|collections?|login|signin|account|cart)(?:\/|$)/i.test(pathname)) return false;
+    if (DOI_PATTERN.test(pathname) || /[?&]doi=10\./i.test(search) || isScienceDirectArticle()) return true;
+    if (publisherHost.test(hostname) && (/\/(?:articles?|chapters?|doi|abs|full|publication|document|content|abstract|record|papers?|full-record|forum|pdf|view|detail)(?:[/.]|$)/i.test(pathname) ||
+        /\/\d{5,}\/?$|\/(?:kcms2?|kns8|detail|periodical|qikan)\//i.test(pathname) || /[?&](?:abstract_id|filename|articleid)=/i.test(search))) return true;
+    if (isCampus(hostname) && /\/(?:~|(?:people|faculty|teachers?|researchers?|profiles?|staff|person|members?)\/)/i.test(pathname)) return true;
+    // Iterate only the small head collection instead of invoking the page parser.
+    for (const el of document.head?.children || []) {
+      if (el.localName === 'meta') {
+        const key = (el.name || el.getAttribute('property') || '').toLowerCase();
+        if (/^(?:citation_(?:title|doi|journal_title|pmid)|prism.doi|article:doi)$/.test(key) && el.content) return true;
+        if (/^(?:dc|dcterms)\.identifier$/.test(key) && DOI_PATTERN.test(el.content)) return true;
+      }
+      if (el.localName === 'link' && el.rel === 'canonical' && DOI_PATTERN.test(el.href)) return true;
+    }
+    // A generic news Article or Person alone is not academic evidence.
+    for (const script of document.scripts || []) {
+      if (script.type !== 'application/ld+json') continue;
+      if (/"(?:MedicalScholarlyArticle|ScholarlyArticle|BookChapter|Chapter)"/i.test(script.textContent)) return true;
+      if (/"ProfilePage"/i.test(script.textContent) && profileSite()) return true;
+    }
+    if (/(?:^|\.)(?:journals?|academic|repository|research)\./.test(hostname) && /\/(?:articles?|papers?|abstract|handle|fulltext)\//i.test(pathname)) return true;
+    return false;
+  }
+
+  function activateRoute(navigating = false) {
+    routeActive = academicPage();
+    widget?.setAvailable?.(routeActive);
+    if (!routeActive) return;
     listenForHistory();
-    loadRecords();
     createWidget();
-    installNavigationHooks();
     installMutationObserver();
-    await wait(700);
-    scheduleTrack(0);
+    scheduleTrack(navigating ? 350 : 0);
+  }
+
+  async function init() {
+    if (libraryMode) {
+      // Dedicated, script-free text document. Do not touch normal GitHub pages.
+      if (document.contentType !== 'text/plain' || !document.body) return;
+      document.body.replaceChildren();
+      document.body.style.margin = '0';
+      routeActive = false;
+      listenForHistory();
+      loadRecords();
+      createWidget()?.openLibrary();
+      return;
+    }
+    activateRoute();
+    if (routeActive || publisherHost.test(location.hostname)) installNavigationHooks();
   }
 
   init().catch(() => {});

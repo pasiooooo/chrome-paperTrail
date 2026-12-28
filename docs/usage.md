@@ -4,7 +4,7 @@
 
 ## Language and appearance
 
-Click the blue river icon or select **View saved papers** under **Paper Reading Tracker** in Tampermonkey. Click the gear in the panel header or choose **Settings** in the script menu. These are the only two menu commands. Changes are saved immediately. **Back** or `Esc` returns to your previous view.
+On a supported paper page, click the blue river icon or select **View saved papers** under **Paper Trail** in Tampermonkey. The gear and the **Settings** menu command both open settings. Changes are saved immediately. **Back** or `Esc` returns to your previous view.
 
 - **Appearance**: Follow browser (default), Light or Dark. Automatic mode reacts to the browser's `prefers-color-scheme` for web content, which can differ from its toolbar theme.
 - **Language**: Follow browser (default), English or 简体中文. Chinese browser locales select Simplified Chinese, other locales select English. This also translates the menu, including the open command, notifications, confirmation prompts and CSV headings.
@@ -15,6 +15,8 @@ Preferences are saved separately from your history. Article titles, author names
 ## Find a paper again
 
 Open an article page and complete any verification. In **Saved papers**, click a title to follow its DOI in a new tab, or its saved webpage if there is no DOI. The close button or `Esc` closes the focused panel.
+
+Only the current paper starts with its publication timeline open. Expand **Publication timeline** on any other paper. Time to acceptance and the publication date stay visible when available. If no general date is available, the summary shows the version of record or, failing that, the online date. Visit history expands independently.
 
 The timeline shows the dates the publisher provides: **Received**, **Revised**, **Accepted**, **Available online** and **Version of record**. Intervals between consecutive stages are in calendar days. For example, 74 days to revision and one more day to acceptance give **Received to accepted: 75 days**. This is editorial processing time, not a rating of the paper. A general **Published** date appears separately when an online or version-of-record date is present.
 
@@ -29,9 +31,15 @@ Some sites hide dates or insert them only after an interaction. Paper Trail firs
 
 A DOI is normalized before matching. Two sites without a shared DOI or canonical URL may produce separate entries. A PDF link alone is not a recorded visit. Open the publisher's article page if a PDF viewer does not expose metadata.
 
+## Library tab
+
+Click the expand icon beside the gear to open the library in a new tab. Use the sidebar for all papers, repeat visits, scholars, institutions, locations, journals, publishers and settings. Press `Ctrl+K` to search the current list. Sort directories by paper count, name or recent activity. **Back** restores the query and position. The library itself does not add visits. All publication timelines there start collapsed.
+
+The tab uses a [static text document on GitHub](https://github.com/robots.txt#paper-trail-library) as a host. Opening it requires GitHub access and permission to run Tampermonkey there. The URL contains no paper, author or search information. The interface and searches run locally. If only text appears, check the script version and site permissions, then reload. The floating panel does not depend on this page.
+
 ## Organize history
 
-Tabs in the same browser profile share history. Adding, updating, deleting or clearing records notifies other tabs. Returning to a tab, restoring a page or opening the panel rechecks the current paper, with a second pass for late data. This can correct a wrong date even if the old value was already a full date. It also checks the title, journal, publisher, links and byline. No need to delete the record. A year alone cannot replace a full date and a collapsed author list does not remove known authors. The panel keeps its view, position, expanded visits and controls. Rechecking does not add visits or change the last-opened time.
+Tabs in the same browser profile share history. Adds, corrections, deletions and clearing still notify other tabs immediately. On return, the script checks a revision marker to avoid reloading unchanged history and skips redundant parsing. Late content, changes and page restoration trigger rechecks. A full date can replace a stale date but a year alone cannot replace a full date. Rechecks do not add visits or change the last-opened time.
 
 The **Current paper** appears once above the sorted groups in its own tab, provided it matches the selected view and role. The remaining papers keep their sort and group order.
 
@@ -68,10 +76,13 @@ The author page groups repeated institutions and numbers multiple affiliations. 
 
 City, region, country and university names follow **Language**. For example, **NYC** becomes **New York City** or **纽约市**. In a US address, **PA, USA** becomes **Pennsylvania, United States** or **宾夕法尼亚州，美国**. Country names use ISO 3166-1 and the browser's localized names. Flags appear where supported. The script uses local aliases and can reuse English and Chinese school names from a matching ROR icon lookup. There is no translation request. Without a reliable match it keeps the original name. Switching languages leaves saved addresses, links and the selected records unchanged.
 
+Local names distinguish campuses such as China University of Mining and Technology (Beijing) and all ten University of California campuses. Compact addresses such as `Crawley WA 6009, Australia` separate the locality, region, postal code and country. `University Park` in a Penn State address remains a place name in both languages. The list is not a worldwide directory.
+
 ## Privacy and storage
 
-- `@match *://*/*` covers top-level HTTP(S) pages, not frames. Detection runs locally. The script has no telemetry or background profile crawler. Clicking external links contacts the destination.
+- Tampermonkey first matches academic sites, university domains and paper or profile paths, then the script checks the route, citations and structured data. A site outside these URL rules is not scanned, so unusual URLs can be missed. Only top-level pages run the script. There is no telemetry or background profile crawler.
 - **Online school icons** is on by default. As a school becomes visible on an author, institution or location page, Paper Trail may send the school name to [ROR](https://ror.org/) (`api.ror.org`), without waiting for a click. It checks for a unique match and a matching country when known. Only the website domain goes to Google's favicon service (`t2.gstatic.com`). A school detail can also request a missing website for an older icon. These anonymous `GM_xmlhttpRequest` calls do not include author names, addresses, emails, article URLs or history. Each panel handles at most three school lookups at once. Website icons are not necessarily official seals. The Penn State fallback comes from its [site icon](https://www.psu.edu/favicon.ico).
+- Local site icons for Hong Kong Polytechnic University and [Tongji University](https://www.tongji.edu.cn/images/favicon.png) also remain available with online lookups disabled.
 - Up to 200 lookup results, including available names and websites, are cached separately from papers: 90 days for a successful icon, one day for a miss and 15 minutes for a temporary failure. Switching off online icons stops new requests without deleting cached results.
 - `GM_getValue` / `GM_setValue` store history, profile details, icon cache and preferences. `GM_addValueChangeListener` synchronizes tabs. `GM_getTab` / `GM_saveTab` keep per-tab visit days. `GM_registerMenuCommand` provides menu actions. With only site-local storage, the fallback omits profiles and cannot share records across sites.
 - The panel uses a closed shadow DOM, not a security boundary. Open it on trusted pages. Restrict site access or disable the script in Tampermonkey and reload affected tabs to stop collection there.
@@ -79,6 +90,6 @@ City, region, country and university names follow **Language**. For example, **N
 
 ## Update or clear
 
-Export first. Update the original **Paper Reading Tracker** entry, save and reload existing tabs once. This keeps your history and preferences. Tampermonkey can check GitHub for updates according to its own settings.
+Export your records and back up the original script first. Older installations are named **Paper Reading Tracker**. Update that entry to **Paper Trail** and reload all open article tabs. If prompted to install a second script, cancel and paste the full updated script into the original entry’s editor instead. Do not delete the old installation first: separate installations do not automatically share storage.
 
 **Clear history** asks for confirmation and clears paper records and the icon cache, not your preferences. There is no undo or built-in JSON import.
