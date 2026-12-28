@@ -10,9 +10,9 @@
 
 **[Install Paper Trail](https://github.com/pasiooooo/chrome-paperTrail/releases/latest/download/paperTrail.user.js)** · [Quick start](#quick-start) · [Guide](docs/usage.md) · [Changelog](CHANGELOG.md)
 
-![English history panel with sorting, grouping, linked paper titles, journals and open times](docs/demo/panel-en.png)
+![Floating panel with aligned filters, a highlighted current paper and its red Zotero link](docs/demo/panel-en.png)
 
-*Earlier panel with fictional papers. The current panel has a settings gear and compact author symbols.*
+*Dark mode with fictional papers and a simulated Zotero match.*
 
 ## Installation
 
@@ -22,11 +22,11 @@
 
 ## Quick start
 
-1. Open a paper or a supported ScienceDirect book chapter. After any verification screen clears, look for **Saved**. Paper Trail may expand the article's **Show more** section once to read missing dates.
-2. Click the blue river icon. Each tab pins its current paper above the sorted list. A title opens the DOI or saved webpage. The number beside the clock is the open count. Expand **Last opened** to see known visits in local ISO format.
+1. Open a paper or a supported ScienceDirect book chapter. After any verification screen clears, Paper Trail records the visit and opens the panel by default. It may expand the article's **Show more** section once to read missing dates.
+2. The tinted **Current paper** with a pin is the article in this tab. Click its title for the DOI or saved webpage. Expand **Last opened** for visit times. Click the river icon to close or reopen the panel, or drag it to move it.
 3. Only the current paper’s timeline starts expanded. The time to acceptance and publication date stay visible when known. Sort by interval, last open, count or journal. Blue `†` marks first authors, green `*` marks corresponding authors, and `†*` marks both.
 4. Click a journal, publisher or author to browse matching papers. [Author pages](docs/usage.md#author-profiles) link to profiles, institutions and locations. Open an institution for its website, location and scholars in your history. Explore a place for local institutions and scholars. Names follow the interface language when a reliable translation is available.
-5. Click the **expand** icon next to the gear to open the [library tab](docs/usage.md#library-tab). Browse all papers, repeat visits, scholars, institutions, locations, journals and publishers directly. Press `Ctrl+K` to search. The **gear** opens Settings for appearance, language and online school icons.
+5. Use the **gear** to turn off automatic opening or switch from the floating panel to a right sidebar. Drag the upper-left corner of the panel to resize, or the left edge of the sidebar to change its width. Reloading restores the default size and icon position. Click **expand** for the [library tab](docs/usage.md#library-tab). **Locations** separates cities, states and regions, and countries. Press `Ctrl+K` to search.
 6. **Already saved in Zotero?** Keep Zotero Desktop running and enable the local API under **Settings → Advanced**. A red **Z** beside the river icon and the pinned title opens the matching item. [Zotero lookup](docs/usage.md#zotero-lookup) checks only the current paper in My Library by default. Use the gear to include groups, check again or turn it off.
 
 Update the existing script and reload open tabs. Tampermonkey may ask to allow a new connection to this computer for the read-only Zotero check. No Zotero cloud access or API key is needed. Revisit a paper to correct stale dates and metadata without deleting its history.

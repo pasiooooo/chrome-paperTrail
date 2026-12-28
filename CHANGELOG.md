@@ -1,5 +1,6 @@
 # Changelog
 
+[0.11.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.11.0
 [0.10.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.10.0
 [0.9.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.9.0
 [0.8.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.8.0
@@ -17,6 +18,52 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.11.0] - 2026-12-28
+
+### English
+
+Read a paper beside your history in a right sidebar, or keep a floating panel and resize it for the page.
+
+#### Upgrade Notes
+
+Update the existing script and reload open article tabs. **Open automatically** is on by default. Turn it off in Settings if you prefer to open the panel yourself. The default layout is **Floating panel**. No new permissions or history migration are required.
+
+#### Added
+
+- Choose **Panel layout → Right sidebar** for a full-height panel. Drag its left edge to change the width. The sidebar makes room for the article on wide pages and overlays it on narrow screens.
+- Drag the river icon to move it together with the Zotero link. Resize the floating panel from its top, left edge or upper-left corner. Reloading resets size and position but keeps layout and automatic-opening preferences.
+
+#### Improved
+
+- A pin and a tinted background distinguish the current paper. The four filters now align in one row or a two-column grid depending on the panel width.
+- **Locations** separates cities, states and regions, and countries. City entries also include localities stored alongside a state or province. Australia has a built-in vector flag. Missing artwork no longer falls back to letters such as **AU**.
+
+#### Compatibility
+
+This is an in-page sidebar, not a native Chrome panel. Fixed-width elements on some sites may overlap it. Close the sidebar or switch layouts to restore the page width.
+
+### 简体中文
+
+阅读论文时，可把记录停靠在网页右侧，也可继续用悬浮面板并自由调整尺寸。
+
+#### 升级说明
+
+在原脚本中更新，刷新已打开的论文标签页。**自动展开默认开启**，喜欢手动打开时可在设置中关闭。默认仍使用**悬浮面板**。无需新增权限或迁移历史记录。
+
+#### 新增
+
+- 选择“面板展开方式 → 右侧边栏”，面板将贴右全高显示，拖动左边缘可调整宽度。宽屏为正文留出空间，窄屏覆盖显示。
+- 拖动河流图标可移动位置，Zotero 图标随之移动。拖动悬浮面板的上边缘、左边缘或左上角可调整大小。刷新网页后恢复默认尺寸和位置，保留面板展开方式及自动展开设置。
+
+#### 改进
+
+- 用图钉和独立底色突出当前论文。四个筛选项随面板宽度自动排成一行或两列，署名筛选不再单独挤到右下角。
+- “地点”按城市、省州与地区、国家分组，补入与州省信息分开保存的城市。澳大利亚使用内置矢量国旗，缺少图案时不再显示 **AU** 等字母。
+
+#### 兼容性
+
+侧栏嵌在网页内，并非 Chrome 原生侧栏。部分网站的固定宽度元素可能仍被遮挡，关闭侧栏或切换展开方式即可恢复网页宽度。
 
 ## [0.10.0] - 2026-12-28
 

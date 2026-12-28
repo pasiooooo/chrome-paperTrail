@@ -4,14 +4,18 @@
 
 ## Language and appearance
 
-On a supported paper page, click the blue river icon or select **View saved papers** under **Paper Trail** in Tampermonkey. The gear and the **Settings** menu command both open settings. Changes are saved immediately. **Back** or `Esc` returns to your previous view.
+When Paper Trail detects an article, it opens the panel without moving keyboard focus away from the page. Click the blue river icon to toggle it. The gear and the Tampermonkey **Settings** command open the same settings page. Changes are saved immediately. **Back** or `Esc` returns to your previous view.
 
 - **Appearance**: Follow browser (default), Light or Dark. Automatic mode reacts to the browser's `prefers-color-scheme` for web content, which can differ from its toolbar theme.
 - **Language**: Follow browser (default), English or 简体中文. Chinese browser locales select Simplified Chinese, other locales select English. This also translates the menu, including the open command, notifications, confirmation prompts and CSV headings.
+- **Open automatically** (on by default): show the panel once per detected paper page. If you close it, switching tabs or a metadata update will not reopen it. Turn this off for manual opening. Tracking and Zotero lookup are independent of this option.
+- **Panel layout**: choose **Floating panel** (default) or **Right sidebar**. This is an in-page sidebar, not a browser extension panel. It makes room for the article on wide screens and overlays it on narrow screens. Fixed-width page elements may still overlap. Close the sidebar or switch back to restore the page width.
 - **Online school icons**: turn off new icon and registry lookups. Cached results remain available offline.
 - **[Zotero lookup](#zotero-lookup)**: My Library (default), My Library and groups, or Off.
 
 Preferences are saved separately from your history. Article titles, author names and JSON keys stay unchanged. The menu uses [Tampermonkey 5.0+ command IDs](https://www.tampermonkey.net/documentation.php?q=GM_registerMenuCommand).
+
+Drag the river icon to move it along with the Zotero link. Resize the floating panel from the top, left edge or upper-left corner. Drag the left edge of the full-height sidebar to change its width. Closing and reopening preserves the adjustments on this page. **Reloading restores the default icon position and panel size**, not your layout or automatic-opening preferences. With the icon or resize handle focused, use the arrow keys to adjust, `Shift` for finer steps and `Home` to reset. Double-click a resize handle to reset the size.
 
 ## Find a paper again
 
@@ -46,13 +50,15 @@ Paper Trail looks for the full DOI first and can also match the normalized canon
 
 Click the expand icon beside the gear to open the library in a new tab. Use the sidebar for all papers, repeat visits, scholars, institutions, locations, journals, publishers and settings. Press `Ctrl+K` to search the current list. Sort directories by paper count, name or recent activity. **Back** restores the query and position. The library itself does not add visits. All publication timelines there start collapsed.
 
+**Locations** groups cities, states and regions, and countries under separate headings with counts. Search filters all groups; the selected ordering applies within each. A city such as Crawley can appear alongside a separate entry for Western Australia. Click either name to see its matching institutions, scholars and papers.
+
 The tab uses a [static text document on GitHub](https://github.com/robots.txt#paper-trail-library) as a host. Opening it requires GitHub access and permission to run Tampermonkey there. The URL contains no paper, author or search information. The interface and searches run locally. If only text appears, check the script version and site permissions, then reload. The floating panel does not depend on this page.
 
 ## Organize history
 
 Tabs in the same browser profile share history. Adds, corrections, deletions and clearing still notify other tabs immediately. On return, the script checks a revision marker to avoid reloading unchanged history and skips redundant parsing. Late content, changes and page restoration trigger rechecks. A full date can replace a stale date but a year alone cannot replace a full date. Rechecks do not add visits or change the last-opened time.
 
-The **Current paper** appears once above the sorted groups in its own tab, provided it matches the selected view and role. The remaining papers keep their sort and group order.
+The tinted **Current paper** with a pin appears once above the sorted groups in its own tab, provided it matches the selected view and role. The remaining papers keep their sort and group order. Sort, order, group and role controls use two rows in narrower panels.
 
 - **Sort by** last open, open count, **Time to acceptance** or journal. The initial view is newest first, without groups. Time to acceptance starts with the shortest interval. Receipt and acceptance on the same day count as **0 days**. Missing, partial, invalid or reversed endpoints have no duration and sort last in either direction.
 - **Group by** publication year, journal, publisher or author. Missing values go last. Each coauthor gets a group, but the paper is stored only once.
@@ -85,7 +91,7 @@ The author page groups repeated institutions and numbers multiple affiliations. 
 - **Location** links a city or region to its country, local institutions, scholars and papers. Select a name to visit that page. **Back** retraces the same path.
 - Counts beside institutions and scholars are matching papers in your history. Only authors linked to that institution or place are included. A name alone does not merge people. The role filter applies to the matching author. **Show more** adds another 12 entries to a long list.
 
-City, region, country and university names follow **Language**. For example, **NYC** becomes **New York City** or **纽约市**. In a US address, **PA, USA** becomes **Pennsylvania, United States** or **宾夕法尼亚州，美国**. Country names use ISO 3166-1 and the browser's localized names. Flags appear where supported. The script uses local aliases and can reuse English and Chinese school names from a matching ROR icon lookup. There is no translation request. Without a reliable match it keeps the original name. Switching languages leaves saved addresses, links and the selected records unchanged.
+City, region, country and university names follow **Language**. For example, **NYC** becomes **New York City** or **纽约市**. In a US address, **PA, USA** becomes **Pennsylvania, United States** or **宾夕法尼亚州，美国**. Country names use ISO 3166-1 and the browser's localized names. Flags, including Australia's, use built-in vector art. If no art is available, only the name is shown. The script uses local aliases and can reuse English and Chinese school names from a matching ROR icon lookup. There is no translation request. Without a reliable match it keeps the original name. Switching languages leaves saved addresses, links and the selected records unchanged.
 
 Local names distinguish campuses such as China University of Mining and Technology (Beijing) and all ten University of California campuses. Compact addresses such as `Crawley WA 6009, Australia` separate the locality, region, postal code and country. `University Park` in a Penn State address remains a place name in both languages. The list is not a worldwide directory.
 

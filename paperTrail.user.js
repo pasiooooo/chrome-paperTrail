@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.10.0
+// @version      0.11.0
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
@@ -815,6 +815,12 @@
     return areaNames(place.name, place.kind, unitCountry(unit))?.en || place.name;
   }
 
+  // Compact addresses keep the city outside locations when a state is present.
+  function directoryPlaces(unit) {
+    return unit.locality && !unit.locations.some((place) => place.kind === 'city')
+      ? [{ name: unit.locality, kind: 'city' }, ...unit.locations] : unit.locations;
+  }
+
   // Keep country and kind through navigation: Georgia can be a country or a US state.
   function affiliationTarget(unit, place) {
     return { label: place ? placeLabel(place, unit) : unit.name, unit, kind: place?.kind || 'institution', country: unitCountry(unit) };
@@ -839,7 +845,7 @@
         if (!hasRole(author, i, role)) return;
         for (const unit of authorUnits(author)) {
           if (country && unitCountry(unit) !== country) continue;
-          const entity = type === 'institution' ? unit : unit.locations.find((place) =>
+          const entity = type === 'institution' ? unit : directoryPlaces(unit).find((place) =>
             (!kind || kind === place.kind) && Boolean(isCountry) === (place.kind === 'country') && venueKey(placeLabel(place, unit)) === wanted);
           if (!entity || (type === 'institution' && institutionKey(entity.name, unitCountry(unit)) !== wanted)) continue;
           matchedUnit ||= unit;
@@ -2068,6 +2074,7 @@
     catchUp();
     if (!libraryMode) {
       refreshZotero();
+      widget?.autoOpen?.();
       scheduleTrack(0);
     }
   }
@@ -2202,6 +2209,8 @@
   const THEME_KEY = 'paperTrail.appearance';
   const LOGOS_KEY = 'paperTrail.onlineLogos';
   const ZOTERO_KEY = 'paperTrail.zoteroScope';
+  const AUTO_OPEN_KEY = 'paperTrail.autoOpen';
+  const PANEL_MODE_KEY = 'paperTrail.panelMode';
   const CREST_CACHE = 'paperTrail.institutionIcons.v1';
   const crestRequests = new Map();
   const messages = {
@@ -2219,6 +2228,12 @@
       panes: { papers: 'All papers', revisited: 'Opened again', author: 'Scholars', institution: 'Institutions', location: 'Locations', journal: 'Journals', publisher: 'Publishers', settings: 'Settings' },
       searchPapers: 'Search title, author, journal or DOI', searchIndex: 'Search this list', noMatch: 'No matches. Try a different search.',
       byPapers: 'Most papers', byName: 'Name A–Z', byVisit: 'Recently opened', columnPapers: 'Papers', noEntries: 'No entries in this view yet.',
+      order: 'Order', places: { city: 'Cities', region: 'States and regions', country: 'Countries' },
+      autoOpen: 'Open automatically', autoOpenHelp: 'Show the panel when a paper is detected. Closing it keeps it closed on this page.',
+      panelMode: 'Panel layout', floating: 'Floating panel', sidebar: 'Right sidebar',
+      layoutHelp: 'Drag the river icon to move it. Drag a panel edge to resize. Reload to restore the default position and size.',
+      moveIcon: 'Drag or use arrow keys to move. Home resets the position.',
+      resize: 'Resize panel', resizeHint: 'Drag or use arrow keys to resize. Double-click or press Home to reset.',
       preferenceError: 'Could not save the setting.',
       csv: 'Export CSV', json: 'Export JSON', clear: 'Clear history', delete: 'Delete paper', back: 'All papers',
       sort: 'Sort by', group: 'Group by', none: 'None', recent: 'Last opened', count: 'Open count',
@@ -2255,6 +2270,12 @@
         missing: '所选文献库中未找到精确匹配。', unavailable: '无法连接本机 Zotero。',
         denied: '请在 Zotero 中启用本地 API。', incomplete: '核对未完成，请重试。' },
       byPapers: '论文数从多到少', byName: '名称顺序', byVisit: '最近打开优先', columnPapers: '论文数', noEntries: '这个分类还没有记录。',
+      order: '顺序', places: { city: '城市', region: '省州与地区', country: '国家' },
+      autoOpen: '自动展开', autoOpenHelp: '识别到论文后自动显示面板。手动关闭后，本页不再自动展开。',
+      panelMode: '面板展开方式', floating: '悬浮面板', sidebar: '右侧边栏',
+      layoutHelp: '拖动河流图标可移动位置，拖动面板边缘可调整大小。刷新网页后恢复默认位置和尺寸。',
+      moveIcon: '拖动或按方向键移动，按 Home 复位。',
+      resize: '调整面板大小', resizeHint: '拖动或按方向键调整大小，双击或按 Home 复位。',
       maximize: '在新标签页打开论文库', library: '论文库', explore: '浏览', local: '保存在本机',
       panes: { papers: '全部论文', revisited: '多次打开', author: '学者', institution: '单位', location: '地点', journal: '期刊', publisher: '出版社', settings: '设置' },
       searchPapers: '搜索题名、作者、期刊或 DOI', searchIndex: '搜索当前列表', noMatch: '没有匹配的记录，试试其他关键词。',
@@ -2302,6 +2323,15 @@
   function saveLanguage(choice) {
     if (typeof GM_setValue === 'function') GM_setValue(LANGUAGE_KEY, choice);
     else localStorage.setItem(LANGUAGE_KEY, choice);
+  }
+
+  function panelPreferences() {
+    const get = (key, fallback) => {
+      try { return typeof GM_getValue === 'function' ? GM_getValue(key, fallback) : localStorage.getItem(key) ?? fallback; }
+      catch { return fallback; }
+    };
+    const auto = get(AUTO_OPEN_KEY, true);
+    return { autoOpen: auto !== false && auto !== 'false', mode: get(PANEL_MODE_KEY, 'floating') === 'sidebar' ? 'sidebar' : 'floating' };
   }
 
   function readTheme() {
@@ -2846,6 +2876,18 @@
     if (bands[code]) return bands[code].map((color, i) => ['FR','IT','IE','BE'].includes(code) ?
       `<rect x="${i * 8}" width="8" height="13" fill="${color}"/>` : `<rect y="${i * 13 / 3}" width="24" height="4.4" fill="${color}"/>`).join('');
     if (code === 'GB') return '<rect width="24" height="13" fill="#012169"/><path stroke="white" stroke-width="3" d="M0 0l24 13M0 13L24 0"/><path stroke="#c8102e" stroke-width="1.3" d="M0 0l24 13M0 13L24 0"/><path stroke="white" stroke-width="4.4" d="M12 0v13M0 6.5h24"/><path stroke="#c8102e" stroke-width="2.6" d="M12 0v13M0 6.5h24"/>';
+    if (code === 'AU') {
+      const star = (x, y, radius, points = 7) => {
+        const vertices = Array.from({ length: points * 2 }, (_, i) => {
+          const angle = Math.PI * i / points, r = i % 2 ? radius * .44 : radius;
+          return `${(x + r * Math.sin(angle)).toFixed(2)},${(y - r * Math.cos(angle)).toFixed(2)}`;
+        });
+        return `<polygon points="${vertices.join(' ')}" fill="white"/>`;
+      };
+      return `<rect width="24" height="13" fill="#012169"/><g transform="scale(.5)">${flagArt('GB')}</g>` +
+        star(6, 9.75, 1.95) + star(18, 2.2, .95) + star(15, 5.4, .95) + star(20.7, 4.5, .95) +
+        star(19.25, 6.9, .55, 5) + star(18, 10.8, .95);
+    }
     if (code === 'JP') return '<rect width="24" height="13" fill="white"/><circle cx="12" cy="6.5" r="4" fill="#bc002d"/>';
     return '';
   }
@@ -2884,7 +2926,7 @@
               target.aliases = [unit.locality, ...unit.locations.map((p) => placeLabel(p, unit))].join(' ');
               add(unitKey(unit), row, target, unique(address).join(' · '));
             } else if (type === 'location') {
-              for (const place of unit.locations) {
+              for (const place of directoryPlaces(unit)) {
                 const target = affiliationTarget(unit, place);
                 const caption = target.kind === 'country' ? text.country : country && displayName('location', country.name, locale, affiliationTarget(unit, country));
                 add(`${target.kind}:${target.country}:${venueKey(target.label)}`, row, target, caption);
@@ -2914,6 +2956,162 @@
     storage: 'M3 15h18v5H3zM3 15 6 5h12l3 10M7 17.5h.1',
   };
   const libraryIcon = (name) => `<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${libraryArt[name]}"/></svg>`;
+
+  // Only the two preferences persist. Geometry belongs to this document, not the tab or history.
+  const within = (value, min, max) => Math.min(max, Math.max(min, value));
+  function panelFrame(width, height, mode, size = {}) {
+    if (mode === 'sidebar') {
+      const split = width >= 880;
+      const maxWidth = split ? width - 480 : width;
+      const initial = within(Math.round(width * .3), 380, 560);
+      return { width: within(size.width ?? initial, 320, maxWidth), maxWidth, height, split };
+    }
+    const maxWidth = Math.max(1, width - 36), maxHeight = Math.max(1, height - 92);
+    return { width: within(size.width ?? 660, 320, maxWidth), maxWidth,
+      height: size.height == null ? null : within(size.height, 340, maxHeight), split: false };
+  }
+
+  function launcherPosition(width, height, point) {
+    const x = within(point?.x ?? width - 60, 8, Math.max(8, width - 50));
+    const y = within(point?.y ?? height - 60, 8, Math.max(8, height - 50));
+    return { x, y, flip: x < 52 };
+  }
+
+  function onPanelDrag(control, start) {
+    let drag, moved = false;
+    control.addEventListener('pointerdown', (event) => {
+      if (drag || event.button !== 0 || !event.isPrimary) return;
+      control.setPointerCapture(event.pointerId);
+      moved = false;
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, ...start() };
+    });
+    const move = (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      moved = true;
+      drag.update(dx, dy);
+    };
+    control.addEventListener('pointermove', move);
+    const finish = (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      if (event.type === 'pointerup') move(event);
+      else if (moved) drag.cancel();
+      drag = null;
+    };
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) control.addEventListener(type, finish);
+    control.addEventListener('click', (event) => {
+      if (!moved || !event.detail) return; // Keep keyboard activation available after dragging.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  }
+
+  function setupPanelLayout(host, panel, button, toast) {
+    const launcher = button.parentElement;
+    const sizes = { floating: {}, sidebar: {} };
+    const handles = panel.querySelectorAll('[data-resize]');
+    const divider = panel.querySelector('[data-resize="left"]');
+    const root = document.documentElement;
+    let mode = 'floating', position, previousWidth, appliedWidth, frame, icon;
+    let viewportWidth, viewportHeight;
+
+    // Reflow normal article content without wrapping or moving publisher nodes.
+    function reserve(width) {
+      const style = root.style;
+      if (width) {
+        if (!previousWidth || style.maxWidth !== appliedWidth) previousWidth = [style.maxWidth, style.getPropertyPriority('max-width')];
+        const value = `calc(100% - ${width}px)`;
+        if (style.maxWidth === value && style.getPropertyPriority('max-width') === 'important' && appliedWidth === value) return;
+        style.setProperty('max-width', value, 'important');
+        appliedWidth = style.maxWidth;
+      } else if (previousWidth) {
+        if (style.maxWidth === appliedWidth) style.setProperty('max-width', ...previousWidth);
+        previousWidth = null;
+      }
+    }
+
+    function placeIcon() {
+      const rail = mode === 'sidebar' && !panel.classList.contains('hidden') ? frame.width : 0;
+      const width = viewportWidth - rail;
+      launcher.hidden = width < 104;
+      icon = launcherPosition(width, viewportHeight, position);
+      launcher.classList.toggle('flip', icon.flip);
+      launcher.style.transform = `translate3d(${icon.x + 60 - viewportWidth}px, ${icon.y + 60 - viewportHeight}px, 0)`;
+      toast.style.setProperty('--rail', `${width < 280 ? 0 : rail}px`);
+    }
+
+    function layout() {
+      const docked = mode === 'sidebar';
+      frame = panelFrame(viewportWidth, viewportHeight, mode, sizes[mode]);
+      host.toggleAttribute('data-docked', docked);
+      panel.style.width = `${frame.width}px`;
+      panel.style.height = docked || frame.height == null ? '' : `${frame.height}px`;
+      panel.classList.toggle('sized', frame.height != null);
+      divider.setAttribute('aria-valuenow', String(Math.round(frame.width)));
+      divider.setAttribute('aria-valuemin', String(Math.min(320, frame.maxWidth)));
+      divider.setAttribute('aria-valuemax', String(frame.maxWidth));
+      reserve(frame.split && !panel.classList.contains('hidden') ? frame.width : 0);
+      placeIcon();
+    }
+
+    function keyboard(control, adjust, reset) {
+      control.addEventListener('keydown', (event) => {
+        if (event.ctrlKey || event.altKey || event.metaKey) return;
+        const step = event.shiftKey ? 1 : 12;
+        const delta = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
+        if (event.key === 'Home') reset();
+        else if (delta) adjust(...delta);
+        else return;
+        event.preventDefault();
+        event.stopPropagation();
+      });
+    }
+    const moveIcon = (point) => { position = point; placeIcon(); };
+    onPanelDrag(button, () => {
+      const before = position, { x, y } = icon;
+      return { update: (dx, dy) => moveIcon({ x: x + dx, y: y + dy }), cancel: () => moveIcon(before) };
+    });
+    keyboard(button, (dx, dy) => moveIcon({ x: icon.x + dx, y: icon.y + dy }), () => moveIcon(null));
+
+    for (const handle of handles) {
+      const edge = handle.dataset.resize;
+      const reset = () => { sizes[mode] = {}; layout(); };
+      const begin = () => {
+        const original = sizes[mode], current = mode;
+        const { width, height } = panel.getBoundingClientRect();
+        return {
+          update(dx, dy) {
+            if (current !== mode) return;
+            const next = { ...original };
+            if (edge !== 'top') next.width = width - dx;
+            if (edge !== 'left' && mode === 'floating') next.height = height - dy;
+            sizes[mode] = next;
+            layout();
+          },
+          cancel() { sizes[current] = original; layout(); },
+        };
+      };
+      onPanelDrag(handle, begin);
+      handle.addEventListener('dblclick', reset);
+      keyboard(handle, (dx, dy) => begin().update(dx, dy), reset);
+    }
+    function fitViewport() {
+      viewportWidth = document.compatMode === 'CSS1Compat' && root.clientWidth || window.innerWidth;
+      viewportHeight = document.compatMode === 'CSS1Compat' && root.clientHeight || window.innerHeight;
+      layout();
+    }
+    window.addEventListener('resize', fitViewport);
+    return (next = mode) => {
+      mode = next;
+      for (const handle of handles) {
+        handle.title = text.resizeHint;
+        handle.tabIndex = handle.dataset.resize === (mode === 'sidebar' ? 'left' : 'corner') ? 0 : -1;
+        handle.setAttribute('aria-label', text.resize);
+      }
+      fitViewport();
+    };
+  }
 
   function createWidget() {
     if (widget || !document.body) return widget;
@@ -2947,15 +3145,32 @@
         button:hover, select:hover { background: var(--hover); border-color: var(--link); }
         button:active { background: var(--pressed); }
         :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-        .button, .panel, .toast { position: fixed; z-index: 2147483647; right: 18px; bottom: 18px; }
-        .button { width: 42px; height: 42px; padding: 0; border: 0; border-radius: 30%; background: transparent; box-shadow: 0 3px 12px #0b44833d; }
-        .button svg { display: block; width: 100%; height: 100%; }
+        .launcher, .panel, .toast { position: fixed; z-index: 2147483647; right: 18px; bottom: 18px; }
+        .launcher { width: 42px; height: 42px; }
+        .button { width: 42px; height: 42px; padding: 0; border: 0; border-radius: 30%; background: transparent; box-shadow: 0 3px 12px #0b44833d; cursor: grab; touch-action: none; user-select: none; }
+        .button:active { cursor: grabbing; }
+        .button svg { display: block; width: 100%; height: 100%; pointer-events: none; }
         .button:hover { filter: brightness(1.06); }
         .button:active { filter: brightness(.93); }
         .panel { bottom: 72px; width: min(660px, calc(100vw - 36px)); max-height: min(100vh - 92px, 740px); overflow: auto; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 40px #112c5130; font-size: 14px; line-height: 1.5; }
         .hidden { display: none !important; }
         .header, .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; padding: 12px 18px; }
-        .header strong { margin-right: auto; font-size: 17px; }
+        .panel { container: panel / inline-size; overscroll-behavior: contain; }
+        :host(:not([data-library])) .panel { z-index: 2147483646; }
+        .panel.sized { max-height: calc(100vh - 92px); }
+        .panel.sized .list, .panel.sized .settings-page { flex: 1; }
+        :host([data-docked]) .panel { inset: 0 0 0 auto; max-height: none; border-radius: 0; border-width: 0 0 0 1px; box-shadow: -4px 0 18px #10264214; }
+        [data-resize] { position: absolute; z-index: 2; top: 0; left: 0; user-select: none; touch-action: none; outline-offset: -2px; }
+        [data-resize="left"] { height: 100%; width: 8px; cursor: ew-resize; }
+        [data-resize="top"] { height: 8px; width: 100%; cursor: ns-resize; }
+        [data-resize="corner"] { width: 22px; height: 22px; cursor: nwse-resize; }
+        [data-resize="corner"] svg { margin: 3px; color: var(--muted); pointer-events: none; }
+        [data-resize="corner"]:hover svg { color: var(--link); }
+        :host([data-library]) :is([data-resize], .launcher), :host([data-docked]) :is([data-resize="top"], [data-resize="corner"]) { display: none; }
+        :host([data-docked]) [data-resize="left"]::after { content: ''; position: absolute; top: calc(50% - 22px); left: 2px; width: 3px; height: 44px; border-radius: 2px; background: var(--border); }
+        :host([data-docked]) [data-resize="left"]:hover::after { background: var(--link); }
+        :is(.list, .settings-page) { overscroll-behavior: contain; min-height: 88px; }
+        .header strong { margin-right: auto; font-size: 17px; min-width: 0; }
         label { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 7px; }
         select { padding: 4px 7px; }
         .close, .settings-button { display: grid; place-items: center; width: 32px; border-color: transparent; padding: 0; }
@@ -2974,20 +3189,28 @@
         .title { font-weight: 650; line-height: 1.4; }
         .meta { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.65; font-variant-numeric: tabular-nums; white-space: pre-line; }
         .empty { padding: 30px 8px; color: var(--muted); text-align: center; }
-        .toast { right: 72px; max-width: min(420px, 100vw - 90px); padding: 10px 14px; border-radius: 10px; background: var(--toast); color: var(--toast-text); box-shadow: 0 4px 16px #10264230; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+        .toast { --rail: 0px; --offset: 72px; right: calc(var(--offset) + var(--rail)); max-width: min(420px, 100vw - var(--rail) - var(--offset) - 18px); padding: 10px 14px; border-radius: 10px; background: var(--toast); color: var(--toast-text); box-shadow: 0 4px 16px #10264230; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; pointer-events: none; }
         .zotero-link { display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none; background: var(--surface); border-radius: 8px; text-decoration: none; }
         .zotero-link svg { width: 22px; height: 22px; }
         .zotero-link:hover { background: var(--hover); }
-        .zotero-floating { position: fixed; z-index: 2147483647; right: 68px; bottom: 21px; width: 36px; height: 36px; border-radius: 11px; border: 1px solid var(--line); box-shadow: 0 2px 8px #10264226; }
-        .zotero-floating ~ .toast { right: 116px; max-width: min(420px, 100vw - 134px); }
+        .zotero-floating { position: absolute; right: 50px; top: 3px; width: 36px; height: 36px; border-radius: 11px; border: 1px solid var(--line); box-shadow: 0 2px 8px #10264226; }
+        .launcher.flip .zotero-floating { right: auto; left: 50px; }
+        .launcher:has(.zotero-floating) ~ .toast { --offset: 116px; }
+        .panel:not(.hidden) ~ .toast { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .launcher[hidden] ~ .toast { --offset: 18px; bottom: 60px; }
         .zotero-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-basis: 100%; color: var(--muted); font-weight: 400; font-size: 13px; }
         .zotero-status button { flex: none; }
         .zotero-status button:disabled { opacity: .6; cursor: default; }
-        .browse-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 18px 12px; border-bottom: 1px solid var(--line); }
-        .browse-controls .role-control { margin-left: auto; }
-        .browse-controls label { gap: 4px; }
-        .browse-controls select { font-size: 12px; padding-inline: 5px; }
-        .pinned { color: var(--link); font-weight: 650; font-size: 12px; margin-bottom: 5px; }
+        .browse-controls { display: grid; grid-template-columns: 1.2fr .86fr 1.06fr 1.3fr; gap: 10px; padding: 0 18px 14px; border-bottom: 1px solid var(--line); flex: none; }
+        .browse-controls:has(label.hidden) { grid-template-columns: 1.2fr .9fr 1.3fr; }
+        .browse-controls label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; font-weight: 550; }
+        .browse-controls select { width: 100%; min-width: 0; font-size: 12px; padding-inline: 6px; text-overflow: ellipsis; }
+        .record.current-paper { margin-block: 12px 4px; padding: 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--link) 44%, var(--surface)); background: var(--hover); }
+        .current-paper .title { font-size: 16px; font-weight: 700; }
+        .current-paper .zotero-inline { background: transparent; }
+        .current-paper .zotero-inline:hover { background: var(--pressed); }
+        .pinned { display: flex; align-items: center; gap: 6px; color: var(--strong-link); font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+        .pinned svg { width: 16px; height: 16px; }
         .group-heading { padding: 14px 0 6px; color: var(--muted); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
         .title-line { display: flex; align-items: flex-start; gap: 8px; }
         .title { flex: 1; color: var(--ink); font-size: 15px; text-decoration: none; text-underline-offset: 3px; }
@@ -3058,6 +3281,7 @@
         .milestone[data-stage="received"] .rail::after, .milestone[data-stage="accepted"] .rail::after { background: var(--link); }
         .milestone time { color: var(--ink); white-space: nowrap; }
         .milestone[data-stage="accepted"] time { color: var(--strong-link); font-weight: 650; }
+        .current-paper .timeline-gap { background: var(--hover); }
         .timeline-gap { grid-row: 2 / 3; align-self: center; position: absolute; left: 0; transform: translateX(-50%); background: var(--surface); padding: 0 5px; white-space: nowrap; font-size: 11px; z-index: 2; }
         .visit-log { margin-top: 6px; }
         .visit-entry { display: grid; grid-template-columns: 12px 7em minmax(0, 1fr) auto 14px; gap: 0 6px; min-height: 28px; align-items: center; position: relative; }
@@ -3076,7 +3300,7 @@
         .visit-toggle::after { content: ''; width: 6px; height: 6px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: translateY(-2px) rotate(45deg); }
         details[open] .visit-toggle::after { transform: translateY(2px) rotate(225deg); }
         .visit-note { padding-left: 18px; margin-top: 3px; }
-        @media (max-width: 590px) {
+        @container panel (max-width: 590px) {
           .timeline { grid-auto-flow: row; grid-template-columns: 12px minmax(0, 1fr) max-content max-content; column-gap: 6px; max-width: none; }
           .milestone { grid-column: 1 / -1; grid-template-columns: subgrid; grid-template-rows: auto; min-height: 28px; text-align: left; align-items: center; }
           .stage { align-self: center; grid-column: 2; }
@@ -3097,19 +3321,23 @@
         .unit-address .venue-button:hover, .unit [data-venue]:hover { color: var(--active); text-decoration: underline; }
         .unit-crest, .country-flag { display: inline-block; margin-right: 5px; vertical-align: -3px; pointer-events: none; }
         .unit-crest { height: 17px; width: 17px; object-fit: contain; }
-        .country-flag { font: 16px/1 'Segoe UI Emoji', 'Apple Color Emoji', sans-serif; }
-        .country-flag::before { content: attr(data-symbol); }
+        .country-flag { vertical-align: 0; }
         .country-flag svg { display: block; width: 19px; height: 11px; outline: 1px solid #15253621; border-radius: 1px; }
         .author-summary b { font-weight: 600; margin-right: 8px; }
         summary { cursor: pointer; color: var(--link); }
         .more { margin: 12px auto; display: block; }
         .header strong { overflow-wrap: anywhere; }
-        @media (max-width: 560px) {
-          .header, .actions, .browse-controls { padding-inline: 12px; gap: 6px; }
-          .browse-controls .role-control { margin-left: 0; }
-          .browse-controls label { flex: auto; justify-content: space-between; }
+        @container panel (max-width: 650px) {
+          .browse-controls, .browse-controls:has(label.hidden) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+          .browse-controls:has(label.hidden) .role-control { grid-column: 1 / -1; }
+        }
+        @container panel (max-width: 480px) {
+          .header, .actions, .browse-controls, .settings-page { padding-inline: 12px; gap: 6px; }
+          :host(:not([data-library])) .header { flex-wrap: nowrap; }
           .actions button, select { padding-inline: 5px; }
-          .list { padding-inline: 12px; min-height: 100px; }
+          .actions button { font-size: 12px; }
+          .record.current-paper { padding: 12px; }
+          .list { padding-inline: 12px; }
         }
         .maximize { display: grid; place-items: center; width: 32px; height: 32px; color: var(--control); border-radius: 7px; }
         .maximize:hover { color: var(--active); background: var(--hover); }
@@ -3157,6 +3385,9 @@
         :host([data-library]) .empty { padding-block: 14vh; font-size: 16px; }
         :host([data-library]) .author-summary, :host([data-library]) .venue-summary { padding-block: 24px; }
         :host([data-library]) h2 { font-size: 22px; }
+        .catalog-heading { display: flex; align-items: baseline; gap: 8px; font-size: 16px; margin: 28px 0 0; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+        .catalog-heading:first-child { margin-top: 18px; }
+        .catalog-heading span { font-size: 13px; color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
         .catalog-row { position: relative; display: grid; grid-template-columns: minmax(0,1fr) minmax(0, .85fr) 68px; align-items: center; gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--line); }
         .catalog-row:hover { background: var(--side-bg); }
         .catalog-row button { font-size: 15px; font-weight: 600; line-height: 1.5; justify-self: start; }
@@ -3196,6 +3427,7 @@
           .catalog-count { grid-column: 2; grid-row: 1 / 3; }
         }
       </style>
+      <div class="launcher">
       <button type="button" class="button" aria-expanded="false" aria-controls="history">
         <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
           <title>Paper Trail</title>
@@ -3210,7 +3442,11 @@
           <circle fill="#fff" cx="26" cy="57" r="5.5"/>
         </svg>
       </button>
+      </div>
       <section class="panel hidden" id="history" role="dialog" aria-labelledby="heading">
+        <div data-resize="left" role="separator" aria-orientation="vertical"></div>
+        <div data-resize="top" role="separator" aria-orientation="horizontal"></div>
+        <div data-resize="corner" role="group"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 10l7-7M5 13l8-8"/></svg></div>
         <div class="header">
           <strong id="heading" data-label="heading"></strong>
           <button type="button" class="author-back hidden" data-label="back"></button>
@@ -3223,6 +3459,8 @@
         <section id="settings-page" class="settings-only settings-page" aria-labelledby="settings-heading">
           <label class="setting"><span data-label="appearance"></span><select id="preference-theme"><option value="auto" data-label="auto"></option><option value="light" data-label="light"></option><option value="dark" data-label="dark"></option></select></label>
           <label class="setting"><span data-label="language"></span><select id="preference-language"><option value="auto" data-label="auto"></option><option value="zh">简体中文</option><option value="en">English</option></select></label>
+          <label class="setting"><span id="auto-open-label" data-label="autoOpen"></span><input id="preference-auto-open" type="checkbox" aria-labelledby="auto-open-label" aria-describedby="auto-open-help"><small id="auto-open-help" data-label="autoOpenHelp"></small></label>
+          <label class="setting"><span id="panel-mode-label" data-label="panelMode"></span><select id="preference-panel-mode" aria-labelledby="panel-mode-label" aria-describedby="layout-help"><option value="floating" data-label="floating"></option><option value="sidebar" data-label="sidebar"></option></select><small id="layout-help" data-label="layoutHelp"></small></label>
           <label class="setting"><span data-label="onlineIcons"></span><input id="preference-icons" type="checkbox" aria-describedby="icon-privacy"><small id="icon-privacy" data-label="iconPrivacy"></small></label>
           <div class="setting">
             <label for="preference-zotero" data-label="zoteroScope"></label>
@@ -3237,7 +3475,7 @@
         </section>
         <div class="browse-controls">
           <label><span data-label="sort"></span><select class="sort"><option value="recent" data-label="recent"></option><option value="count" data-label="count"></option><option value="processing" data-label="processing"></option><option value="journal" data-label="journal"></option></select></label>
-          <select class="direction"><option value="desc" data-label="desc"></option><option value="asc" data-label="asc"></option></select>
+          <label><span data-label="order"></span><select class="direction"><option value="desc" data-label="desc"></option><option value="asc" data-label="asc"></option></select></label>
           <label><span data-label="group"></span><select class="group"><option value="none" data-label="none"></option><option value="year" data-label="year"></option><option value="journal" data-label="journal"></option><option value="publisher" data-label="publisher"></option><option value="author" data-label="author"></option></select></label>
           <label class="role-control"><span data-label="role"></span><select class="role-filter"><option value="all" data-label="allRoles"></option><option value="first" data-label="first"></option><option value="corresponding" data-label="corresponding"></option><option value="both" data-label="both"></option></select></label>
         </div>
@@ -3336,11 +3574,11 @@
       if (type !== 'location' || kind !== 'country') return;
       const country = countryInfo(label);
       if (country?.name !== label) return;
+      const art = flagArt(country.code);
+      if (!art) return; // Regional indicator pairs can render as two letters on Windows.
       const flag = el('span', 'country-flag');
       flag.setAttribute('aria-hidden', 'true');
-      const art = flagArt(country.code);
-      if (art) flag.innerHTML = `<svg viewBox="0 0 24 13">${art}</svg>`;
-      else flag.dataset.symbol = String.fromCodePoint(...Array.from(country.code, (s) => s.charCodeAt(0) + 127397));
+      flag.innerHTML = `<svg viewBox="0 0 24 13">${art}</svg>`;
       target.prepend(flag);
     };
     const panel = shadow.querySelector('.panel');
@@ -3355,6 +3593,10 @@
     const settingsBack = shadow.querySelector('.settings-back');
     const themeChoice = shadow.querySelector('#preference-theme');
     const languageChoice = shadow.querySelector('#preference-language');
+    const autoChoice = shadow.querySelector('#preference-auto-open');
+    const modeChoice = shadow.querySelector('#preference-panel-mode');
+    const updateLayout = libraryMode ? null : setupPanelLayout(host, panel, button, toast);
+    let offeredToken = -1;
     const iconChoice = shadow.querySelector('#preference-icons');
     const zoteroChoice = shadow.querySelector('#preference-zotero');
     const zoteroStatus = shadow.querySelector('.zotero-status');
@@ -3405,7 +3647,7 @@
       zoteroStatus.querySelector('span').textContent = text.zoteroStates[status];
       zoteroRefresh.disabled = !trackedRecord || !currentPaper || off || status === 'checking' || typeof GM_xmlhttpRequest !== 'function';
       if (libraryMode) return;
-      setZoteroLink(shadow, panel, true);
+      setZoteroLink(button.parentElement, button, true);
       for (const pin of list.querySelectorAll('.record .pinned')) {
         const line = pin.parentElement.querySelector('.title-line');
         setZoteroLink(line, line.querySelector('.delete-button'));
@@ -3620,7 +3862,14 @@
     const renderRecord = (row) => {
       const item = el('article', 'record');
       item.dataset.key = row.key;
-      if (trackedRecord?.key === row.key) item.append(el('div', 'pinned', text.current));
+      if (trackedRecord?.key === row.key) {
+        item.classList.add('current-paper');
+        item.setAttribute('aria-current', 'page');
+        const pin = el('div', 'pinned');
+        pin.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 3 7 7-3 1-4 5-1 4-9-9 4-1 5-4zM8.5 15.5 3 21"/></svg>';
+        pin.append(text.current);
+        item.append(pin);
+      }
       const line = el('div', 'title-line');
       const title = external(paperHref(row), row.title || text.untitled);
       title.className = 'title';
@@ -3879,7 +4128,7 @@
       libraryHeading(entries.length);
       authorBack.classList.add('hidden');
       shadow.querySelector('.actions').classList.add('hidden');
-      const nodes = entries.slice(0, limit).map((entry) => {
+      const catalogRow = (entry) => {
         const line = el('div', 'catalog-row');
         let link;
         if (pane === 'author') {
@@ -3894,13 +4143,25 @@
         link.setAttribute('aria-description', [caption.textContent, count.title].filter(Boolean).join(' · '));
         line.append(link, caption, count);
         return line;
-      });
-      if (!entries.length) nodes.push(el('div', 'empty', terms.length ? text.noMatch : text.noEntries));
-      if (entries.length > limit) {
-        const more = el('button', 'more', `${text.more} · ${limit}/${entries.length}`);
-        more.onclick = () => { limit += 80; render(); };
-        nodes.push(more);
+      };
+      const nodes = [];
+      const sections = pane === 'location' ? Object.keys(text.places) : [''];
+      for (const kind of sections) {
+        const rows = kind ? entries.filter((entry) => entry.kind === kind) : entries;
+        if (!rows.length) continue;
+        if (kind) {
+          const heading = el('h3', 'catalog-heading', text.places[kind]);
+          heading.append(el('span', '', String(rows.length)));
+          nodes.push(heading);
+        }
+        nodes.push(...rows.slice(0, limit).map(catalogRow));
+        if (rows.length > limit) {
+          const more = el('button', 'more', `${text.more} · ${limit}/${rows.length}`);
+          more.onclick = () => { limit += 80; render(); };
+          nodes.push(more);
+        }
       }
+      if (!entries.length) nodes.push(el('div', 'empty', terms.length ? text.noMatch : text.noEntries));
       updateList(nodes, preserve);
       if (pane === 'institution') watchSchools();
     }
@@ -4056,30 +4317,32 @@
       (libraryMode ? sidebar.querySelector('[data-pane="settings"]') : settingsButton).focus({ preventScroll: true });
     }
 
-    const showPanel = (open) => {
+    const showPanel = (open, automatic = false) => {
       if (libraryMode && !open) return;
+      if (!libraryMode) offeredToken = navigationToken;
       if (settingsState) {
         leaveSettings(open);
         if (open) return;
       }
       panel.classList.toggle('hidden', !open);
+      updateLayout?.();
       button.setAttribute('aria-expanded', String(open));
       if (open) {
-        refreshVisiblePage();
+        if (!automatic) refreshVisiblePage();
         const ref = matchedProfile && profileMatches(matchedProfile)[0];
         if (ref && !detail) {
           openDetail({ type: 'author', key: ref.row.key, position: ref.index, author: ref.author }, button);
           return;
         }
         resetList();
-        if (!libraryMode) close.focus({ preventScroll: true });
+        if (!libraryMode && !automatic) close.focus({ preventScroll: true });
       } else {
         if (trail.length) restoreControls(trail[0]);
         timelineChoices.clear();
         trail.length = 0;
         resetSchools();
         list.replaceChildren();
-        button.focus({ preventScroll: true });
+        if (!automatic) button.focus({ preventScroll: true });
       }
     };
 
@@ -4098,6 +4361,7 @@
         syncSettings();
       } catch {
         if (key === ZOTERO_KEY) zoteroChoice.value = zoteroScope();
+        if (key === AUTO_OPEN_KEY || key === PANEL_MODE_KEY) syncSettings();
         widget.showToast(text.preferenceError);
       }
     }
@@ -4116,6 +4380,10 @@
       menu('settings', text.settings, openSettings);
       themeChoice.value = appearance;
       languageChoice.value = choice;
+      const preferences = panelPreferences();
+      autoChoice.checked = preferences.autoOpen;
+      modeChoice.value = preferences.mode;
+      updateLayout?.(preferences.mode);
       iconChoice.checked = online;
       iconChoice.disabled = typeof GM_getValue !== 'function' || typeof GM_setValue !== 'function';
       const scope = zoteroScope();
@@ -4135,9 +4403,10 @@
         return;
       }
       host.lang = lang;
-      direction.setAttribute('aria-label', `${text.sort}: ${text.asc} / ${text.desc}`);
+      direction.setAttribute('aria-label', text.order);
       for (const node of shadow.querySelectorAll('[data-label]')) node.textContent = text[node.dataset.label];
-      button.title = text.open;
+      button.title = `${text.open} · ${text.moveIcon}`;
+      button.setAttribute('aria-description', text.moveIcon);
       button.setAttribute('aria-label', text.open);
       close.title = text.close;
       maximize.title = text.maximize;
@@ -4153,7 +4422,7 @@
     window.addEventListener('focus', syncSettings);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSettings(); });
     if (typeof GM_addValueChangeListener === 'function' && typeof GM_registerMenuCommand === 'function') {
-      for (const key of [LANGUAGE_KEY, THEME_KEY, LOGOS_KEY, ZOTERO_KEY]) {
+      for (const key of [LANGUAGE_KEY, THEME_KEY, LOGOS_KEY, ZOTERO_KEY, AUTO_OPEN_KEY, PANEL_MODE_KEY]) {
         try { GM_addValueChangeListener(key, (_key, _old, _next, remote) => { if (remote) syncSettings(); }); }
         catch { /* Focus and visibility changes also resynchronize preferences. */ }
       }
@@ -4170,6 +4439,8 @@
     settingsBack.addEventListener('click', () => leaveSettings());
     themeChoice.addEventListener('change', () => choose(THEME_KEY, themeChoice.value));
     languageChoice.addEventListener('change', () => choose(LANGUAGE_KEY, languageChoice.value));
+    autoChoice.addEventListener('change', () => choose(AUTO_OPEN_KEY, autoChoice.checked));
+    modeChoice.addEventListener('change', () => choose(PANEL_MODE_KEY, modeChoice.value));
     iconChoice.addEventListener('change', () => choose(LOGOS_KEY, iconChoice.checked));
     zoteroChoice.addEventListener('change', () => choose(ZOTERO_KEY, zoteroChoice.value));
     zoteroRefresh.addEventListener('click', () => refreshZotero(true));
@@ -4232,8 +4503,14 @@
 
     widget = {
       syncZotero,
+      autoOpen() {
+        if (libraryMode || !routeActive || !trackedRecord || !currentPaper || document.hidden || document.prerendering ||
+            offeredToken === navigationToken) return;
+        offeredToken = navigationToken;
+        if (autoChoice.checked && panel.classList.contains('hidden')) showPanel(true, true);
+      },
       setAvailable(visible) {
-        if (!visible && !panel.classList.contains('hidden')) showPanel(false);
+        if (!visible && !panel.classList.contains('hidden')) showPanel(false, true);
         host.style.display = visible ? '' : 'none';
         timelineChoices.clear();
       },
@@ -4447,6 +4724,7 @@
     currentPaper = { doi: record.doi, lookupDoi: paper.lookupDoi, link: paper.link, sourceUrl: paper.sourceUrl };
     const ui = createWidget();
     ui?.refreshIfOpen();
+    ui?.autoOpen?.();
     refreshZotero();
     if (counted) ui?.showToast(text.saved + (record.title || paper.title));
     revealMissingMetadata(paper, buttons, token);
