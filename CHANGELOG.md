@@ -1,5 +1,6 @@
 # Changelog
 
+[0.11.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.11.1
 [0.11.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.11.0
 [0.10.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.10.0
 [0.9.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.9.0
@@ -18,6 +19,32 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.11.1] - 2026-12-28
+
+### English
+
+Paper Trail no longer changes the width of article pages.
+
+#### Upgrade Notes
+
+Update the existing script and reload open article tabs. The previous sidebar choice is ignored. Your history and automatic-opening preference are unchanged.
+
+#### Removed
+
+- Removed the in-page right sidebar and its layout selector. It could cover fixed content instead of resizing the browser viewport. The resizable floating panel and the separate library tab remain available.
+
+### 简体中文
+
+Paper Trail 不再修改论文网页的宽度。
+
+#### 升级说明
+
+在原脚本中更新并刷新已打开的论文标签页。旧的侧栏选择自动失效，不影响阅读历史和“自动展开”设置。
+
+#### 移除
+
+- 移除网页内右侧栏及展开方式选项。原方案无法缩小浏览器视口，可能遮挡固定布局的正文。保留可调尺寸的悬浮面板和独立论文库标签页。
 
 ## [0.11.0] - 2026-12-28
 

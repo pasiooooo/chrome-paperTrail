@@ -9,13 +9,12 @@ When Paper Trail detects an article, it opens the panel without moving keyboard 
 - **Appearance**: Follow browser (default), Light or Dark. Automatic mode reacts to the browser's `prefers-color-scheme` for web content, which can differ from its toolbar theme.
 - **Language**: Follow browser (default), English or 简体中文. Chinese browser locales select Simplified Chinese, other locales select English. This also translates the menu, including the open command, notifications, confirmation prompts and CSV headings.
 - **Open automatically** (on by default): show the panel once per detected paper page. If you close it, switching tabs or a metadata update will not reopen it. Turn this off for manual opening. Tracking and Zotero lookup are independent of this option.
-- **Panel layout**: choose **Floating panel** (default) or **Right sidebar**. This is an in-page sidebar, not a browser extension panel. It makes room for the article on wide screens and overlays it on narrow screens. Fixed-width page elements may still overlap. Close the sidebar or switch back to restore the page width.
 - **Online school icons**: turn off new icon and registry lookups. Cached results remain available offline.
 - **[Zotero lookup](#zotero-lookup)**: My Library (default), My Library and groups, or Off.
 
 Preferences are saved separately from your history. Article titles, author names and JSON keys stay unchanged. The menu uses [Tampermonkey 5.0+ command IDs](https://www.tampermonkey.net/documentation.php?q=GM_registerMenuCommand).
 
-Drag the river icon to move it along with the Zotero link. Resize the floating panel from the top, left edge or upper-left corner. Drag the left edge of the full-height sidebar to change its width. Closing and reopening preserves the adjustments on this page. **Reloading restores the default icon position and panel size**, not your layout or automatic-opening preferences. With the icon or resize handle focused, use the arrow keys to adjust, `Shift` for finer steps and `Home` to reset. Double-click a resize handle to reset the size.
+Drag the river icon to move it along with the Zotero link. Resize the floating panel from the top, left edge or upper-left corner. Closing and reopening preserves the adjustments on this page. **Reloading restores the default icon position and panel size** without changing **Open automatically**. With the icon or resize handle focused, use the arrow keys to adjust, `Shift` for finer steps and `Home` to reset. Double-click a resize handle to reset the size.
 
 ## Find a paper again
 

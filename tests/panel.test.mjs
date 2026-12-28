@@ -5,41 +5,39 @@ import { Script } from 'node:vm';
 
 const source = readFileSync(new URL('../paperTrail.user.js', import.meta.url), 'utf8');
 const hook = new Script(source.replace('init().catch(() => {});', `return {
-  panelPreferences, panelFrame, launcherPosition, onPanelDrag, flagArt, libraryDirectory, affiliationView,
-  AUTO_OPEN_KEY, PANEL_MODE_KEY,
+  readAutoOpen, AUTO_OPEN_KEY, panelFrame, launcherPosition, onPanelDrag, flagArt, libraryDirectory, affiliationView,
 };`));
 const prefs = new Map();
 const api = hook.runInNewContext({ URL, location:new URL('https://journal.example/article/1'),
   GM_getValue:(key, fallback) => prefs.get(key) ?? fallback, GM_setValue:assert.fail });
 
-test('the layout defaults to automatic floating panels, and only explicit overrides change it', () => {
-  assert.deepEqual({...api.panelPreferences()}, {autoOpen:true, mode:'floating'});
+test('old sidebar preferences are ignored and automatic opening stays independent', () => {
+  const reads = [];
+  const upgraded = hook.runInNewContext({ GM_getValue(key, fallback) {
+    reads.push(key);
+    return key === 'paperTrail.panelMode' ? 'sidebar' : fallback;
+  }, GM_setValue:assert.fail });
+  assert.equal(upgraded.readAutoOpen(),true);
+  assert.deepEqual(reads,[api.AUTO_OPEN_KEY]);
+  assert.doesNotMatch(source,/paperTrail\.panelMode|preference-panel-mode|data-docked/);
   prefs.set(api.AUTO_OPEN_KEY, false);
-  prefs.set(api.PANEL_MODE_KEY, 'sidebar');
-  assert.deepEqual({...api.panelPreferences()}, {autoOpen:false, mode:'sidebar'});
-  prefs.set(api.PANEL_MODE_KEY, 'invalid');
-  assert.equal(api.panelPreferences().mode, 'floating');
+  assert.equal(api.readAutoOpen(),false);
   const fallback = hook.runInNewContext({ localStorage:{getItem:key => key === api.AUTO_OPEN_KEY ? 'false' : null} });
-  assert.deepEqual({...fallback.panelPreferences()}, {autoOpen:false, mode:'floating'});
+  assert.equal(fallback.readAutoOpen(),false);
   const blocked = hook.runInNewContext({ GM_getValue() { throw new Error('storage blocked'); } });
-  assert.equal(blocked.panelPreferences().autoOpen,true);
+  assert.equal(blocked.readAutoOpen(),true);
 });
 
-test('floating and docked frames clamp to usable bounds without changing the default dimensions', () => {
+test('the floating panel clamps to usable bounds without changing the default dimensions', () => {
   const frame = api.panelFrame;
   const large = {width:2200,height:1800};
-  assert.equal(frame(1440,1000,'floating',large).width,1404);
-  assert.equal(frame(1440,1000,'floating',large).height,908);
-  assert.equal(frame(1440,1000,'floating').width,660);
-  assert.equal(frame(1440,1000,'floating').height,null);
-  assert.equal(frame(1440,1000,'sidebar').width,432);
+  assert.equal(frame(1440,1000,large).width,1404);
+  assert.equal(frame(1440,1000,large).height,908);
+  assert.equal(frame(1440,1000).width,660);
+  assert.equal(frame(1440,1000).height,null);
   for (const width of [300,390,768,880,1024,1440,2400]) {
     for (const size of [large,{width:0,height:0},undefined]) {
-      const docked=frame(width,800,'sidebar',size);
-      assert.ok(docked.width <= width && docked.width >= Math.min(320,width));
-      assert.equal(docked.split,width >= 880);
-      if (docked.split) assert.ok(width - docked.width >= 480);
-      const floating=frame(width,800,'floating',size);
+      const floating=frame(width,800,size);
       assert.ok(floating.width <= width-36);
       assert.ok(floating.height === null || floating.height <= 708);
     }

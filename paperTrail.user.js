@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.11.0
+// @version      0.11.1
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
@@ -2210,7 +2210,6 @@
   const LOGOS_KEY = 'paperTrail.onlineLogos';
   const ZOTERO_KEY = 'paperTrail.zoteroScope';
   const AUTO_OPEN_KEY = 'paperTrail.autoOpen';
-  const PANEL_MODE_KEY = 'paperTrail.panelMode';
   const CREST_CACHE = 'paperTrail.institutionIcons.v1';
   const crestRequests = new Map();
   const messages = {
@@ -2230,8 +2229,6 @@
       byPapers: 'Most papers', byName: 'Name A–Z', byVisit: 'Recently opened', columnPapers: 'Papers', noEntries: 'No entries in this view yet.',
       order: 'Order', places: { city: 'Cities', region: 'States and regions', country: 'Countries' },
       autoOpen: 'Open automatically', autoOpenHelp: 'Show the panel when a paper is detected. Closing it keeps it closed on this page.',
-      panelMode: 'Panel layout', floating: 'Floating panel', sidebar: 'Right sidebar',
-      layoutHelp: 'Drag the river icon to move it. Drag a panel edge to resize. Reload to restore the default position and size.',
       moveIcon: 'Drag or use arrow keys to move. Home resets the position.',
       resize: 'Resize panel', resizeHint: 'Drag or use arrow keys to resize. Double-click or press Home to reset.',
       preferenceError: 'Could not save the setting.',
@@ -2272,8 +2269,6 @@
       byPapers: '论文数从多到少', byName: '名称顺序', byVisit: '最近打开优先', columnPapers: '论文数', noEntries: '这个分类还没有记录。',
       order: '顺序', places: { city: '城市', region: '省州与地区', country: '国家' },
       autoOpen: '自动展开', autoOpenHelp: '识别到论文后自动显示面板。手动关闭后，本页不再自动展开。',
-      panelMode: '面板展开方式', floating: '悬浮面板', sidebar: '右侧边栏',
-      layoutHelp: '拖动河流图标可移动位置，拖动面板边缘可调整大小。刷新网页后恢复默认位置和尺寸。',
       moveIcon: '拖动或按方向键移动，按 Home 复位。',
       resize: '调整面板大小', resizeHint: '拖动或按方向键调整大小，双击或按 Home 复位。',
       maximize: '在新标签页打开论文库', library: '论文库', explore: '浏览', local: '保存在本机',
@@ -2325,13 +2320,11 @@
     else localStorage.setItem(LANGUAGE_KEY, choice);
   }
 
-  function panelPreferences() {
-    const get = (key, fallback) => {
-      try { return typeof GM_getValue === 'function' ? GM_getValue(key, fallback) : localStorage.getItem(key) ?? fallback; }
-      catch { return fallback; }
-    };
-    const auto = get(AUTO_OPEN_KEY, true);
-    return { autoOpen: auto !== false && auto !== 'false', mode: get(PANEL_MODE_KEY, 'floating') === 'sidebar' ? 'sidebar' : 'floating' };
+  function readAutoOpen() {
+    try {
+      const value = typeof GM_getValue === 'function' ? GM_getValue(AUTO_OPEN_KEY, true) : localStorage.getItem(AUTO_OPEN_KEY);
+      return value !== false && value !== 'false';
+    } catch { return true; }
   }
 
   function readTheme() {
@@ -2957,18 +2950,12 @@
   };
   const libraryIcon = (name) => `<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${libraryArt[name]}"/></svg>`;
 
-  // Only the two preferences persist. Geometry belongs to this document, not the tab or history.
+  // Geometry belongs to this document, not the tab or history.
   const within = (value, min, max) => Math.min(max, Math.max(min, value));
-  function panelFrame(width, height, mode, size = {}) {
-    if (mode === 'sidebar') {
-      const split = width >= 880;
-      const maxWidth = split ? width - 480 : width;
-      const initial = within(Math.round(width * .3), 380, 560);
-      return { width: within(size.width ?? initial, 320, maxWidth), maxWidth, height, split };
-    }
+  function panelFrame(width, height, size = {}) {
     const maxWidth = Math.max(1, width - 36), maxHeight = Math.max(1, height - 92);
     return { width: within(size.width ?? 660, 320, maxWidth), maxWidth,
-      height: size.height == null ? null : within(size.height, 340, maxHeight), split: false };
+      height: size.height == null ? null : within(size.height, 340, maxHeight) };
   }
 
   function launcherPosition(width, height, point) {
@@ -3007,51 +2994,27 @@
     }, true);
   }
 
-  function setupPanelLayout(host, panel, button, toast) {
+  function setupPanelLayout(panel, button) {
     const launcher = button.parentElement;
-    const sizes = { floating: {}, sidebar: {} };
     const handles = panel.querySelectorAll('[data-resize]');
     const divider = panel.querySelector('[data-resize="left"]');
     const root = document.documentElement;
-    let mode = 'floating', position, previousWidth, appliedWidth, frame, icon;
-    let viewportWidth, viewportHeight;
-
-    // Reflow normal article content without wrapping or moving publisher nodes.
-    function reserve(width) {
-      const style = root.style;
-      if (width) {
-        if (!previousWidth || style.maxWidth !== appliedWidth) previousWidth = [style.maxWidth, style.getPropertyPriority('max-width')];
-        const value = `calc(100% - ${width}px)`;
-        if (style.maxWidth === value && style.getPropertyPriority('max-width') === 'important' && appliedWidth === value) return;
-        style.setProperty('max-width', value, 'important');
-        appliedWidth = style.maxWidth;
-      } else if (previousWidth) {
-        if (style.maxWidth === appliedWidth) style.setProperty('max-width', ...previousWidth);
-        previousWidth = null;
-      }
-    }
+    let size = {}, position, icon, viewportWidth, viewportHeight;
 
     function placeIcon() {
-      const rail = mode === 'sidebar' && !panel.classList.contains('hidden') ? frame.width : 0;
-      const width = viewportWidth - rail;
-      launcher.hidden = width < 104;
-      icon = launcherPosition(width, viewportHeight, position);
+      icon = launcherPosition(viewportWidth, viewportHeight, position);
       launcher.classList.toggle('flip', icon.flip);
       launcher.style.transform = `translate3d(${icon.x + 60 - viewportWidth}px, ${icon.y + 60 - viewportHeight}px, 0)`;
-      toast.style.setProperty('--rail', `${width < 280 ? 0 : rail}px`);
     }
 
     function layout() {
-      const docked = mode === 'sidebar';
-      frame = panelFrame(viewportWidth, viewportHeight, mode, sizes[mode]);
-      host.toggleAttribute('data-docked', docked);
+      const frame = panelFrame(viewportWidth, viewportHeight, size);
       panel.style.width = `${frame.width}px`;
-      panel.style.height = docked || frame.height == null ? '' : `${frame.height}px`;
+      panel.style.height = frame.height == null ? '' : `${frame.height}px`;
       panel.classList.toggle('sized', frame.height != null);
       divider.setAttribute('aria-valuenow', String(Math.round(frame.width)));
       divider.setAttribute('aria-valuemin', String(Math.min(320, frame.maxWidth)));
       divider.setAttribute('aria-valuemax', String(frame.maxWidth));
-      reserve(frame.split && !panel.classList.contains('hidden') ? frame.width : 0);
       placeIcon();
     }
 
@@ -3076,20 +3039,19 @@
 
     for (const handle of handles) {
       const edge = handle.dataset.resize;
-      const reset = () => { sizes[mode] = {}; layout(); };
+      const reset = () => { size = {}; layout(); };
       const begin = () => {
-        const original = sizes[mode], current = mode;
+        const original = size;
         const { width, height } = panel.getBoundingClientRect();
         return {
           update(dx, dy) {
-            if (current !== mode) return;
             const next = { ...original };
             if (edge !== 'top') next.width = width - dx;
-            if (edge !== 'left' && mode === 'floating') next.height = height - dy;
-            sizes[mode] = next;
+            if (edge !== 'left') next.height = height - dy;
+            size = next;
             layout();
           },
-          cancel() { sizes[current] = original; layout(); },
+          cancel() { size = original; layout(); },
         };
       };
       onPanelDrag(handle, begin);
@@ -3102,11 +3064,10 @@
       layout();
     }
     window.addEventListener('resize', fitViewport);
-    return (next = mode) => {
-      mode = next;
+    return () => {
       for (const handle of handles) {
         handle.title = text.resizeHint;
-        handle.tabIndex = handle.dataset.resize === (mode === 'sidebar' ? 'left' : 'corner') ? 0 : -1;
+        handle.tabIndex = handle.dataset.resize === 'corner' ? 0 : -1;
         handle.setAttribute('aria-label', text.resize);
       }
       fitViewport();
@@ -3159,16 +3120,13 @@
         :host(:not([data-library])) .panel { z-index: 2147483646; }
         .panel.sized { max-height: calc(100vh - 92px); }
         .panel.sized .list, .panel.sized .settings-page { flex: 1; }
-        :host([data-docked]) .panel { inset: 0 0 0 auto; max-height: none; border-radius: 0; border-width: 0 0 0 1px; box-shadow: -4px 0 18px #10264214; }
         [data-resize] { position: absolute; z-index: 2; top: 0; left: 0; user-select: none; touch-action: none; outline-offset: -2px; }
         [data-resize="left"] { height: 100%; width: 8px; cursor: ew-resize; }
         [data-resize="top"] { height: 8px; width: 100%; cursor: ns-resize; }
         [data-resize="corner"] { width: 22px; height: 22px; cursor: nwse-resize; }
         [data-resize="corner"] svg { margin: 3px; color: var(--muted); pointer-events: none; }
         [data-resize="corner"]:hover svg { color: var(--link); }
-        :host([data-library]) :is([data-resize], .launcher), :host([data-docked]) :is([data-resize="top"], [data-resize="corner"]) { display: none; }
-        :host([data-docked]) [data-resize="left"]::after { content: ''; position: absolute; top: calc(50% - 22px); left: 2px; width: 3px; height: 44px; border-radius: 2px; background: var(--border); }
-        :host([data-docked]) [data-resize="left"]:hover::after { background: var(--link); }
+        :host([data-library]) :is([data-resize], .launcher) { display: none; }
         :is(.list, .settings-page) { overscroll-behavior: contain; min-height: 88px; }
         .header strong { margin-right: auto; font-size: 17px; min-width: 0; }
         label { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 7px; }
@@ -3189,7 +3147,7 @@
         .title { font-weight: 650; line-height: 1.4; }
         .meta { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.65; font-variant-numeric: tabular-nums; white-space: pre-line; }
         .empty { padding: 30px 8px; color: var(--muted); text-align: center; }
-        .toast { --rail: 0px; --offset: 72px; right: calc(var(--offset) + var(--rail)); max-width: min(420px, 100vw - var(--rail) - var(--offset) - 18px); padding: 10px 14px; border-radius: 10px; background: var(--toast); color: var(--toast-text); box-shadow: 0 4px 16px #10264230; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; pointer-events: none; }
+        .toast { --offset: 72px; right: var(--offset); max-width: min(420px, 100vw - var(--offset) - 18px); padding: 10px 14px; border-radius: 10px; background: var(--toast); color: var(--toast-text); box-shadow: 0 4px 16px #10264230; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; pointer-events: none; }
         .zotero-link { display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none; background: var(--surface); border-radius: 8px; text-decoration: none; }
         .zotero-link svg { width: 22px; height: 22px; }
         .zotero-link:hover { background: var(--hover); }
@@ -3197,7 +3155,6 @@
         .launcher.flip .zotero-floating { right: auto; left: 50px; }
         .launcher:has(.zotero-floating) ~ .toast { --offset: 116px; }
         .panel:not(.hidden) ~ .toast { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .launcher[hidden] ~ .toast { --offset: 18px; bottom: 60px; }
         .zotero-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-basis: 100%; color: var(--muted); font-weight: 400; font-size: 13px; }
         .zotero-status button { flex: none; }
         .zotero-status button:disabled { opacity: .6; cursor: default; }
@@ -3460,7 +3417,6 @@
           <label class="setting"><span data-label="appearance"></span><select id="preference-theme"><option value="auto" data-label="auto"></option><option value="light" data-label="light"></option><option value="dark" data-label="dark"></option></select></label>
           <label class="setting"><span data-label="language"></span><select id="preference-language"><option value="auto" data-label="auto"></option><option value="zh">简体中文</option><option value="en">English</option></select></label>
           <label class="setting"><span id="auto-open-label" data-label="autoOpen"></span><input id="preference-auto-open" type="checkbox" aria-labelledby="auto-open-label" aria-describedby="auto-open-help"><small id="auto-open-help" data-label="autoOpenHelp"></small></label>
-          <label class="setting"><span id="panel-mode-label" data-label="panelMode"></span><select id="preference-panel-mode" aria-labelledby="panel-mode-label" aria-describedby="layout-help"><option value="floating" data-label="floating"></option><option value="sidebar" data-label="sidebar"></option></select><small id="layout-help" data-label="layoutHelp"></small></label>
           <label class="setting"><span data-label="onlineIcons"></span><input id="preference-icons" type="checkbox" aria-describedby="icon-privacy"><small id="icon-privacy" data-label="iconPrivacy"></small></label>
           <div class="setting">
             <label for="preference-zotero" data-label="zoteroScope"></label>
@@ -3594,8 +3550,7 @@
     const themeChoice = shadow.querySelector('#preference-theme');
     const languageChoice = shadow.querySelector('#preference-language');
     const autoChoice = shadow.querySelector('#preference-auto-open');
-    const modeChoice = shadow.querySelector('#preference-panel-mode');
-    const updateLayout = libraryMode ? null : setupPanelLayout(host, panel, button, toast);
+    const updateLayout = libraryMode ? null : setupPanelLayout(panel, button);
     let offeredToken = -1;
     const iconChoice = shadow.querySelector('#preference-icons');
     const zoteroChoice = shadow.querySelector('#preference-zotero');
@@ -4361,7 +4316,7 @@
         syncSettings();
       } catch {
         if (key === ZOTERO_KEY) zoteroChoice.value = zoteroScope();
-        if (key === AUTO_OPEN_KEY || key === PANEL_MODE_KEY) syncSettings();
+        if (key === AUTO_OPEN_KEY) autoChoice.checked = readAutoOpen();
         widget.showToast(text.preferenceError);
       }
     }
@@ -4380,10 +4335,8 @@
       menu('settings', text.settings, openSettings);
       themeChoice.value = appearance;
       languageChoice.value = choice;
-      const preferences = panelPreferences();
-      autoChoice.checked = preferences.autoOpen;
-      modeChoice.value = preferences.mode;
-      updateLayout?.(preferences.mode);
+      autoChoice.checked = readAutoOpen();
+      updateLayout?.();
       iconChoice.checked = online;
       iconChoice.disabled = typeof GM_getValue !== 'function' || typeof GM_setValue !== 'function';
       const scope = zoteroScope();
@@ -4422,7 +4375,7 @@
     window.addEventListener('focus', syncSettings);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSettings(); });
     if (typeof GM_addValueChangeListener === 'function' && typeof GM_registerMenuCommand === 'function') {
-      for (const key of [LANGUAGE_KEY, THEME_KEY, LOGOS_KEY, ZOTERO_KEY, AUTO_OPEN_KEY, PANEL_MODE_KEY]) {
+      for (const key of [LANGUAGE_KEY, THEME_KEY, LOGOS_KEY, ZOTERO_KEY, AUTO_OPEN_KEY]) {
         try { GM_addValueChangeListener(key, (_key, _old, _next, remote) => { if (remote) syncSettings(); }); }
         catch { /* Focus and visibility changes also resynchronize preferences. */ }
       }
@@ -4440,7 +4393,6 @@
     themeChoice.addEventListener('change', () => choose(THEME_KEY, themeChoice.value));
     languageChoice.addEventListener('change', () => choose(LANGUAGE_KEY, languageChoice.value));
     autoChoice.addEventListener('change', () => choose(AUTO_OPEN_KEY, autoChoice.checked));
-    modeChoice.addEventListener('change', () => choose(PANEL_MODE_KEY, modeChoice.value));
     iconChoice.addEventListener('change', () => choose(LOGOS_KEY, iconChoice.checked));
     zoteroChoice.addEventListener('change', () => choose(ZOTERO_KEY, zoteroChoice.value));
     zoteroRefresh.addEventListener('click', () => refreshZotero(true));
