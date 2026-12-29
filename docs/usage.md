@@ -98,7 +98,9 @@ Filters and CSV include shared roles. **First & corresponding** requires both ro
 
 On supported articles and ScienceDirect chapters, Paper Trail may expand a recognized in-page email control. If details are still missing, open the publisher's author card yourself. An unambiguous card can add an ORCID, email address, corresponding role or affiliation without another visit. Paper Trail does not follow `mailto:` links, send messages, submit forms or dismiss a card you opened. Masked addresses and anonymous cards shared by several authors stay unassigned.
 
-The same rules cover common Wiley/Atypon, Taylor & Francis, Springer Nature, PMC and ScienceDirect layouts. Publishers can change their markup or require verification, so some details may remain unavailable.
+On **Science** and **Science Advances** pages with **Authors Info & Affiliations**, Paper Trail can read details even when the section is collapsed. Click a name in Paper Trail to see available ORCIDs, email addresses, affiliations, places and the publisher’s author link. **Contribution to this paper** refers only to the selected article. Corresponding authors can share the same printed symbol; the linked notes identify their individual contacts.
+
+The same matching rules cover common Wiley/Atypon, Taylor & Francis, Springer Nature, PMC and ScienceDirect layouts. Publishers can change their markup or require verification, so some details may remain unavailable.
 
 Open an academic profile yourself to add details to a unique match. Scopus, ORCID, Google Scholar, ResearchGate and supported university pages can supply aliases, positions and research interests. The panel shows the matched author when opened on that page. A notification distinguishes a match from a profile update. Hover over an icon beside the name to see the identifier, or click to follow the saved link. ScienceDirect and Scopus links with the same numeric author ID share a single icon. Profile visits do not count as paper opens.
 

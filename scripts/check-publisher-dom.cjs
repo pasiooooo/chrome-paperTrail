@@ -186,3 +186,104 @@ test('a shared anonymous portal cannot claim a contact even after a trusted auth
     assert.deepEqual(saved().authorDetails.map(a => a.orcid), ids.map((id, i) => i === index ? id : ''));
   }
 });
+
+// Science journals expose an RDFa roster and a separate, usually collapsed,
+// contributor section. Both corresponding authors can have the same printed '*'.
+const scienceNames = [...names, 'Kim Demo'];
+const scienceMail = [address, '', ['kim', 'example.invalid'].join('@')];
+const scienceNamesHtml = i => scienceNames[i].split(' ').map((s, j) =>
+  `<span property="${j ? 'familyName' : 'givenName'}">${s}</span>`).join(' ');
+const scienceHeader = `<div class="contributors"><span class="authors"><span role="list">${scienceNames.map((_, i) =>
+  `<span property="author" typeof="Person" role="listitem"><a href="#con${i}">${scienceNamesHtml(i)}</a>
+    ${i === 1 ? '' : link(i / 2)}</span>`).join(', ')}</span></span></div>`;
+const scienceJson = `<script type="application/ld+json">${JSON.stringify({ '@type':'Article', name:'Study',
+  author:scienceNames.map(name => ({'@type':'Person', name})) })}</script>`;
+const scienceNotes = `<section class="core-authors-notes">${[2,0].map(i => `<div role="doc-footnote"><div class="label">*</div>
+  <div id="cor${i}" role="paragraph">Corresponding author. Email: <a href="mailto:${scienceMail[i]}">Contact</a></div></div>`).join('')}</section>`;
+const scienceUnits = [
+  ['Department One, River University, University Park, USA.', 'Department Two, River University, University Park, USA.'],
+  ['Geological Survey, Utrecht, Netherlands.'],
+  ['Dipartimento di Fisica, Università di Esempio, Roma, Italy.', 'River University, University Park, USA.'],
+];
+function scienceCard(i, directMail = false) {
+  return `<div id="con${i}" property="author" typeof="Person" data-expandable="item">
+    <div class="heading" aria-controls="con${i}_content" role="button" aria-expanded="false"><h5>${scienceNamesHtml(i)}
+      <sup class="xref"><a href="#${scienceMail[i] ? 'cor' : 'fn'}${i}" role="doc-noteref">*</a></sup>
+      ${i === 1 ? '' : link(i / 2)}${directMail && scienceMail[i] ? `<a property="email" href="mailto:${scienceMail[i]}">Email</a>` : ''}
+    </h5></div><div id="con${i}_content" class="content" role="region" style="display:none">
+      <div class="affiliations">${scienceUnits[i].map(s => `<div property="affiliation" typeof="Organization"><span property="name">${s}</span></div>`).join('')}</div>
+      <div class="core-credits"><span class="heading">Roles</span>: Investigation ${i}.</div>
+      <div class="core-author-link"><a href="/authored-by/Sample/${i}">View all articles</a></div></div></div>`;
+}
+
+test('Science RDFa: linked author details survive card order, repeated bylines and identical note symbols', t => {
+  for (const order of [[0,1,2], [2,0,1]]) for (const direct of [false, true]) {
+    const html = scienceHeader.repeat(2) + `<section class="core-authors">${order.map(i=>scienceCard(i, direct)).join('')}</section>` +
+      scienceNotes + `<div class="references">${scienceHeader}<section class="core-authors">${scienceCard(1).replace('Geological Survey','Unrelated')}</section></div>`;
+    const {read, api} = fixture(t, html, 'www.science.org', scienceJson);
+    const {authors, authorDetails:people} = read();
+    assert.deepEqual(authors, scienceNames);
+    assert.deepEqual(people.map(a=>a.isCorrespondingAuthor), [true,false,true]);
+    assert.deepEqual(people.map(a=>a.orcid), [ids[0],'',ids[1]]);
+    assert.deepEqual(people.map(a=>a.emails), [[scienceMail[0]],[],[scienceMail[2]]]);
+    assert.deepEqual(people.map(a=>a.affiliations), scienceUnits);
+    people.forEach((a,i) => {
+      assert.ok(a.links.includes(`https://www.science.org/authored-by/Sample/${i}`));
+      assert.equal(a.contribution, `Investigation ${i}.`);
+      assert.deepEqual(a.roles, []);
+    });
+    const units = people.map(a => structuredClone(api.authorUnits(a)));
+    assert.deepEqual(units.map(us => us.map(u => u.name)), [['River University'],['Geological Survey'],['Università di Esempio','River University']]);
+    assert.deepEqual(units.map(us => us[0].locations.map(p => p.code || p.name)), [['University Park','US'], ['Utrecht','NL'], ['Roma','IT']]);
+    assert.match(units[0][0].description, /Department One/);
+    assert.match(units[0][0].description, /Department Two/);
+  }
+});
+
+test('Science: late collapsed panels enrich the saved visit, with no clicks or speculative contact', async t => {
+  const {w, api, saved} = fixture(t, scienceHeader, 'www.science.org', scienceJson);
+  let clicks = 0;
+  w.document.addEventListener('click', () => clicks++);
+  api.listenForHistory(); api.installMutationObserver(); await api.trackCurrentPage();
+  const first = saved();
+  assert.deepEqual(first.authorDetails.map(a => a.orcid), [ids[0],'',ids[1]]);
+  assert.ok(first.authorDetails.every(a => !a.isCorrespondingAuthor));
+  w.document.body.insertAdjacentHTML('beforeend', `<section class="core-authors">${scienceCard(1)}${scienceCard(2)}</section>${scienceNotes}`);
+  await new Promise(resolve => w.setTimeout(resolve, 240));
+  const next = saved();
+  assert.deepEqual(next.authorDetails.map(a=>a.isCorrespondingAuthor), [false,false,true]);
+  assert.deepEqual(next.authorDetails[1].affiliations, scienceUnits[1]);
+  assert.deepEqual(next.authorDetails[2].emails, [scienceMail[2]]);
+  assert.deepEqual(next.openTimes, first.openTimes);
+  assert.equal(next.lastSeenAt, first.lastSeenAt);
+  assert.equal(clicks, 0);
+});
+
+test('Science: a footnote link takes precedence over a reused star and conflicting card targets', t => {
+  const single = scienceNotes.replace('Corresponding author. Email:', 'Present address:');
+  const html = scienceHeader + `<section class="core-authors">${scienceCard(0)}${scienceCard(1)}
+    ${scienceCard(2).replace('id="con2"','id="con1"')}</section>` + single.replace('id="cor2"','id="fn2"');
+  const {read} = fixture(t, html, 'www.science.org', scienceJson);
+  const {authorDetails:people} = read();
+  assert.deepEqual(people.map(p=>p.isCorrespondingAuthor), [true,false,false]);
+  assert.deepEqual(people.map(p=>p.emails), [[address],[],[]]);
+  assert.deepEqual(people[2].affiliations, []);
+  assert.deepEqual(people[1].affiliations, scienceUnits[1]);
+});
+
+test('Science: explicit contributor targets separate homonyms and reject unlinked same-name panels', t => {
+  for (const count of [1, 2]) for (const order of [[0,1], [1,0]]) {
+    const people = [0,1].slice(0, count);
+    const json = `<script type="application/ld+json">${JSON.stringify({ '@type': 'Article', name:'Study',
+      author:people.map(() => ({'@type':'Person', name:names[0]})) })}</script>`;
+    const roster = people.map(i => `<span property="author"><a href="#con${i}">${scienceNamesHtml(0)}</a>${link(i)}</span>`);
+    const cards = order.map(i => `<div property="author" id="con${i}"><h5>${scienceNamesHtml(0)}</h5>
+      <span property="affiliation">University ${i}, Utrecht, Netherlands.</span><a href="mailto:${scienceMail[i*2]}">Email</a></div>`);
+    const {read} = fixture(t, `<div class="contributors">${roster.join('')}</div>
+      <section class="core-authors">${cards.join('')}</section>`, 'www.science.org', json);
+    const result = read().authorDetails;
+    assert.deepEqual(result.map(a=>a.orcid), ids.slice(0, count));
+    assert.deepEqual(result.map(a=>a.emails), people.map(i=>[scienceMail[i*2]]));
+    assert.deepEqual(result.map(a=>a.affiliations), people.map(i=>[`University ${i}, Utrecht, Netherlands.`]));
+  }
+});

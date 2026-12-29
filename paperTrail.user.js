@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.13.0
+// @version      0.13.1
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
@@ -516,7 +516,7 @@
     return /[,，]/.test(first) || !/[,，]/.test(rest) ? first : singleAddress(rest);
   }
 
-  const university = /\b(?:university|universit[éeä]t?|universidad|universidade|universiteit|polytechnic|academy of sciences|institute of technology)\b|大学|科学院/i;
+  const university = /\b(?:university|universit[éeä]t?|universidad|universidade|universiteit|polytechnic|academy of sciences|institute of technology)\b|\buniversit[àé](?!\p{L})|大学|科学院/iu;
   const localPlace = /^(?:(?:university|college) (?:park|station|city|place)|state college|大学帕克|大学公园|大学城|州学院市)(?:\s+(?:[a-z.]{2,5}|\d{4,6}(?:-\d{4})?))*$/i;
   const usState = /^(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$/;
   // UI aliases are separate from the original byline, URLs and export data.
@@ -815,7 +815,11 @@
       if (old) {
         old.url ||= unit.url;
         if (!old.logo && unit.logo) old.logo = unit.logo;
-        old.description ||= unit.description;
+        // Two explicit departments may share a campus. Keep both labels, but
+        // don't reintroduce noisy free-text variants from legacy exports.
+        if (value?.raw && unit.description && old.description && old.description !== unit.description) {
+          old.description = unique([old.description, unit.description].flatMap((s) => s.split(' · '))).join(' · ');
+        } else old.description ||= unit.description;
         old.locality ||= unit.locality;
         old.postal ||= unit.postal;
         for (const loc of unit.locations) {
@@ -1019,6 +1023,8 @@
 
   function sameByline(parts, index) {
     const author = combinePeople(parts);
+    const credit = parts.find((p) => p.contribution)?.contribution;
+    if (credit) author.contribution = credit;
     const notes = new Set(parts.flatMap((p) => p.roleNotes || []));
     if (notes.size) author.roleNotes = [...notes];
     return signedAuthor(author, index, parts.some((p) => p.isCorrespondingAuthor), parts.some((p) => p.isCoFirstAuthor));
@@ -1040,6 +1046,7 @@
   function authorCredit(author, info) {
     if (info.isCoFirstAuthor) author.isCoFirstAuthor = true;
     if (info.isCorrespondingAuthor) author.isCorrespondingAuthor = true;
+    if (info.contribution) author.contribution = info.contribution;
     if (info.roleNotes?.length) author.roleNotes = info.roleNotes;
     return author;
   }
@@ -1215,10 +1222,14 @@
 
   // Index semantic roles, not hostnames. A responsive mirror or an author card
   // supplies evidence about an existing byline, not a second list of people.
+  // Science-family RDFa: the ordered roster links to separate, often collapsed
+  // author records. Only the roster adds positions; details are evidence for them.
+  const contributorRow = '.contributors [property~="author"]';
+  const contributorCard = '.core-authors [property~="author"]';
   const nameNodes = '.author-name, .authorName, .loa__author-name, .author-info__name, .authorNameLink, .contrib-name, [data-test="author-name"], [data-testid="author-name"], [itemprop="name"]';
-  const authorRows = '.author, .chapter-author, [itemprop="author"], .loa__author, .loa__item, .entryAuthor, .contrib, .c-article-author-list__item, .author-wrap, .author-item';
-  const authorNodes = '[itemprop="author"], .author-name, .authorName, .chapter-author, .chapter-authors .author, .authors .author, .author-list .author, .loa__author, .loa__author-name, .entryAuthor .author, .contrib-group .contrib, .authors-list .full-name, .c-article-author-list a[data-test="author-name"], [data-testid="author-name"], [rel~="author"], [data-author-name], [data-author-id], .authors a[href*="/author/"], .author-group a[href*="/author/"], .authors > a[href]:not([href^="#"]):not([href^="mailto:"]):not([href*="orcid.org"])';
-  const personCards = '.author-info, .author-card, .author-popover, .author-details, .author-modal, .author-overlay, .author-panel, .author-workspace, .loa__author-info, .author-tooltip, .author-popup, .authorInfo, [data-testid="author-details"], [data-testid="author-card"]';
+  const authorRows = `${contributorRow}, .author, .chapter-author, [itemprop="author"], .loa__author, .loa__item, .entryAuthor, .contrib, .c-article-author-list__item, .author-wrap, .author-item`;
+  const authorNodes = `${contributorRow}, [itemprop="author"], .author-name, .authorName, .chapter-author, .chapter-authors .author, .authors .author, .author-list .author, .loa__author, .loa__author-name, .entryAuthor .author, .contrib-group .contrib, .authors-list .full-name, .c-article-author-list a[data-test="author-name"], [data-testid="author-name"], [rel~="author"], [data-author-name], [data-author-id], .authors a[href*="/author/"], .author-group a[href*="/author/"], .authors > a[href]:not([href^="#"]):not([href^="mailto:"]):not([href*="orcid.org"])`;
+  const personCards = `${contributorCard}, .author-info, .author-card, .author-popover, .author-details, .author-modal, .author-overlay, .author-panel, .author-workspace, .loa__author-info, .author-tooltip, .author-popup, .authorInfo, [data-testid="author-details"], [data-testid="author-card"]`;
   const authorCards = `${personCards}, [role="dialog"], [role="tooltip"], .popover, .email-popover, [popover]`;
   const targetAttrs = ['aria-controls', 'aria-describedby', 'aria-details', 'data-target', 'data-bs-target', 'data-popover-content', 'popovertarget'];
   const mailIcons = '.icon-envelope, .icon-email, .icon-mail, .icon-mail_outline, .fa-envelope, .icon-corresponding-author, [class*="icon-envelope"], [class*="email-icon"], [data-icon="envelope"], [data-icon="email"]';
@@ -1227,8 +1238,8 @@
   const correspondence = /correspond(?:ing|ence|ent)|corresp\b|通讯作者|通信作者|联系作者/i;
   const institutionNotes = '.affiliations li, .affiliations > div, .affiliations > p, .affiliation, .author-affiliation, .institution, .affiliation-text, .c-article-author-affiliation, .aff, [id^="aff" i], [id^="af0" i], [data-affiliation-id]';
   const noteNodes = `${institutionNotes}, [id^="cor" i], .correspondence, .corresponding-author, .corresp, .author-notes, .author-notes li, .author-notes p, .author-note, .author-footnote, .footnote, [role="doc-footnote"], [id^="fn" i], [id^="equal" i], .equal-contribution, .equal-contrib, .co-first-author, .author-contributions, .author-contributions p`;
-  const unrelated = 'nav, footer, .coauthors, .co-author, .coauthor, .collaborators, .publications, .references, #references, .ref-list, .citation-list, .related-articles, #gsc_rsb_co, [role="doc-bibliography"], .editors, .editor-group, [itemprop="editor"], .recommendations, .related-chapters, .chapter-navigation, .table-of-contents, [data-testid*="recommend" i]';
-  const affiliationNodes = '[itemprop="affiliation"], [itemprop="worksFor"], .affiliation, .author-affiliation, .author-affiliations, .author-info__affiliation, .affiliation-text, .affil, .aff, .institution, .organization, .c-article-author-affiliation__address, [data-test="author-affiliation"], [data-affiliation]';
+  const unrelated = 'nav, footer, .coauthors, .co-author, .coauthor, .collaborators, .publications, .references, #references, .ref-list, .citation-list, .related-articles, #gsc_rsb_co, [role="doc-bibliography"], .editors, .editor-group, [itemprop="editor"], [property~="editor"], .recommendations, .related-chapters, .chapter-navigation, .table-of-contents, [data-testid*="recommend" i]';
+  const affiliationNodes = '[itemprop="affiliation"], [itemprop="worksFor"], [property~="affiliation"], [property~="worksFor"], .affiliation, .author-affiliation, .author-affiliations, .author-info__affiliation, .affiliation-text, .affil, .aff, .institution, .organization, .c-article-author-affiliation__address, [data-test="author-affiliation"], [data-affiliation]';
   const textOf = (node) => cleanText(node?.getAttribute?.('content') || node?.textContent);
 
   function mailAddresses(text) {
@@ -1308,11 +1319,11 @@
       if (/^mailto:/i.test(href)) data.emails.push(href);
       else if (!href.startsWith('#') && !a.closest?.(affiliationNodes)) {
         const url = profileLink(href);
-        if (url && (a === root || profileId(url) || a.matches('[itemprop="url"], [rel~="author"], [data-profile-url], [data-author-url], [data-author-link], [data-href], [data-url], [data-profile], .author-name, .profile-link') ||
+        if (url && (a === root || profileId(url) || a.matches('[itemprop="url"], [rel~="author"], [data-profile-url], [data-author-url], [data-author-link], [data-href], [data-url], [data-profile], .author-name, .profile-link, .core-author-link a[href]') ||
             /\/(?:authors?|profiles?|people|researchers?)\//i.test(url) || /profile|homepage|个人主页/i.test(textOf(a)))) data.links.push(url);
       }
     }
-    for (const node of [root, ...own('[data-orcid], [data-orcid-id], [data-email], [data-email-address], [data-contact-email], [itemprop="email"], .email, .orcid, .author-orcid, [itemprop="identifier"], [title*="orcid" i], [aria-label*="orcid" i]')]) {
+    for (const node of [root, ...own('[data-orcid], [data-orcid-id], [data-email], [data-email-address], [data-contact-email], [itemprop="email"], [property~="email"], .email, .orcid, .author-orcid, [itemprop="identifier"], [property~="identifier"], [title*="orcid" i], [aria-label*="orcid" i]')]) {
       for (const attr of ['data-orcid', 'data-orcid-id', 'content', 'aria-label', 'title']) {
         const value = node.getAttribute?.(attr);
         if (value && validOrcid(value)) data.orcid.push(value);
@@ -1355,18 +1366,22 @@
   }
 
   function bylineName(node) {
-    const given = textOf(node.querySelector('.given-name')) || textOf(node.querySelector('[itemprop="givenName"], .givenName, .first-name'));
-    const family = textOf(node.querySelector('.surname')) || textOf(node.querySelector('[itemprop="familyName"], .family-name, .last-name'));
+    const given = textOf(node.querySelector('.given-name')) || textOf(node.querySelector('[itemprop="givenName"], [property~="givenName"], .givenName, .first-name'));
+    const family = textOf(node.querySelector('.surname')) || textOf(node.querySelector('[itemprop="familyName"], [property~="familyName"], .family-name, .last-name'));
     return cleanText([given, family].join(' '));
   }
 
   function cardName(card) {
     return cleanText(card.getAttribute('data-author-name')) || bylineName(card) ||
-      authorLabel(card.querySelector(`${nameNodes}, .name, .author-card-title, .author-panel__name`) || card.querySelector('h2, h3, h4'));
+      authorLabel(card.querySelector(`${nameNodes}, .name, .author-card-title, .author-panel__name, .heading [property~="name"]`) || card.querySelector('h2, h3, h4, h5'));
   }
 
   function authorEvidence(scope, notes) {
     const data = contactInfo(scope, true);
+    if (scope.matches?.(contributorCard)) {
+      const credit = textOf(scope.querySelector('.core-credits')).replace(/^roles?\s*:\s*/i, '');
+      if (credit && credit.length <= 1200 && !pendingField.test(credit)) data.contribution = credit;
+    }
     const refs = [];
     const markers = 'sup, .author-ref, [href^="#"], [data-affiliation-ids], [data-rid], [data-corresponding], [data-co-first], [data-equal-contrib], [data-equal-contribution], [title], [aria-label], [alt], [aria-controls], [aria-describedby], [data-target], [class*="corresp" i], .equal-contrib, .equal-contribution, .co-first-author, svg title, svg use';
     for (const node of [scope, ...scope.childElementCount ? scope.querySelectorAll(`${markers}, ${mailIcons}`) : []]) {
@@ -1381,7 +1396,8 @@
         (data.roleNotes ??= []).push(equalMarker);
       }
       data.emails.push(...mailAddresses(label));
-      if (node.matches('sup, .author-ref')) {
+      // A linked footnote outranks its printed symbol. Unrelated notes may also use '*'.
+      if (node.matches('sup, .author-ref') && !node.matches('[href^="#"]') && !node.querySelector('a[href^="#"]')) {
         const mark = textOf(node);
         refs.push(mark);
         if (!notes.has(mark.toLowerCase()) && /^b?(?:aff|cor|af)\d+$/i.test(node.id)) refs.push(node.id);
@@ -1419,6 +1435,7 @@
     const sd = isScienceDirectArticle();
     const group = sd && (document.querySelector('#author-group') || Array.from(document.querySelectorAll(scienceDirectAuthorGroup)).find((el) => !el.closest(unrelated)));
     const people = [];
+    const contributorLinks = new Map();
     const visited = new Set(), replicas = new Map();
     const candidates = group ? group.querySelectorAll('a, button, [itemprop="author"], .author, .chapter-author, .author-name, .author-info, [data-author-name], [data-author-id], .react-xocs-alternative-link, .given-name') : document.querySelectorAll(authorNodes);
     for (let node of candidates) {
@@ -1443,6 +1460,13 @@
       const scope = card === group || (card !== node && card.querySelectorAll('.given-name, .author-name').length > 1) ? node : card;
       if (visited.has(scope)) continue;
       visited.add(scope);
+      if (scope.matches?.(contributorRow)) {
+        const id = scope.querySelector('a[href^="#"]')?.getAttribute('href').slice(1);
+        if (id) {
+          if (!contributorLinks.has(id)) contributorLinks.set(id, []);
+          contributorLinks.get(id).push(people.length);
+        }
+      }
       const parts = [scope];
       // A detail card can be local to a row without a label or a document ID.
       for (const panel of scope.querySelectorAll?.(personCards) || []) rememberOwner(owners, panel, name);
@@ -1491,7 +1515,21 @@
       if (shared) emailButtons.set(button, null);
       disclosureOwners.set(button, { key: shared ? null : owner, token: navigationToken });
     }
-    return people;
+    // Follow local fragment IDs, not visual order or names. Process a target once
+    // even when the publisher repeats the roster. A shared or conflicting ID is not evidence.
+    for (const [id, positions] of contributorLinks) {
+      const panel = document.getElementById(id);
+      if (!panel?.matches(contributorCard) || panel.closest(unrelated) || panel.querySelector('form, textarea')) continue;
+      const rows = positions.map((i) => people[i]);
+      const name = rows[0].name, label = cardName(panel);
+      if (!owners.get(authorRef(id)) || (label && bylineKey(label) !== bylineKey(name))) continue;
+      const info = authorEvidence(panel, notes);
+      if (correspondence.test(textOf(panel.querySelector('.heading')))) info.isCorrespondingAuthor = true;
+      const entry = authorCredit(person(name, info), info);
+      if (identityConflict([...rows, entry])) continue;
+      for (const i of positions) people[i] = sameByline([people[i], entry], i);
+    }
+    return { people, contributorLinks };
   }
 
   // Elsevier exposes both plain fields and XML-like JSON (#name, $, $$, _).
@@ -1638,16 +1676,17 @@
     return new RegExp(`(?:^|[^\\p{L}])${literal}(?:$|[^\\p{L}])`, 'iu').test(content);
   }
 
-  function bylineExtras(primary, owners, notes) {
+  function bylineExtras(primary, owners, notes, contributorLinks) {
     const names = groupByName(primary), extras = new Map(), replicas = new Set();
     const cards = new Set(document.querySelectorAll(`${authorCards}, ${contactNodes}`));
     for (const id of owners.keys()) {
-      if (typeof id !== 'string') continue;
+      if (typeof id !== 'string' || contributorLinks.has(id)) continue;
       const target = document.getElementById?.(id);
       if (target && !target.matches('a, button, sup, form, input') && !target.closest(unrelated) &&
           target.querySelector('a[href*="orcid.org"], a[href^="mailto:"], [data-orcid], [itemprop="email"]')) cards.add(target);
     }
     for (const card of cards) {
+      if (contributorLinks.size && card.closest(contributorCard)) continue;
       if (card.closest(unrelated) || card.querySelector('textarea, form') || card.querySelectorAll('.author-name, .contrib-name').length > 1) continue;
       const signature = `${owners.get(card) || ''}\n${card.outerHTML}`;
       if (signature && replicas.has(signature)) continue;
@@ -1655,7 +1694,7 @@
       const label = cardName(card) || (card.matches('a') ? authorLabel(card) : '');
       const known = unique([card, ...panelOwnerRefs(card)].map((id) => owners.get(id)).filter(Boolean).map(bylineKey));
       const named = bylineKey(label), content = textOf(card);
-      const personLabel = card.querySelector('.author-name, .author-info__name, .author-card-title, .author-panel__name');
+      const personLabel = card.querySelector('.author-name, .author-info__name, .author-card-title, .author-panel__name, [property~="givenName"], [property~="familyName"], .heading [property~="name"]');
       if (known.length > 1 || (known.length && named !== known[0] && (names.has(named) || personLabel || card.hasAttribute('data-author-name')))) continue;
       const specific = card.matches(personCards);
       let keys = names.has(named) ? [named] : known;
@@ -1754,14 +1793,23 @@
     }), notes);
   }
 
+  // An exact copy with no evidence to preserve can be replaced as a whole.
+  // Never use a position to transfer a contact between two existing identities.
+  function bareRoster(list, richer) {
+    return list.length === richer.length && list.every((p, i) => p.name === richer[i].name &&
+      !p.orcid && !p.conflict && !p.contribution && !p.roleNotes?.length && !p.isCorrespondingAuthor &&
+      !p.isCoFirstAuthor && !(i && p.isFirstAuthor) && !personFields.some((k) => p[k]?.length));
+  }
+
   function extractByline(jsonLd, items, embedded, emailButtons) {
     const meta = metaByline();
     const structured = values(jsonLd?.author || jsonLd?.creator).map((a) => fromJsonAuthor(a, items)).filter((p) => p.name);
     const notes = bylineNotes();
     for (const [key, note] of embedded.notes) if (!notes.has(key)) notes.set(key, note);
-    const dom = domByline(notes, embedded.owners, emailButtons);
+    const { people, contributorLinks } = domByline(notes, embedded.owners, emailButtons);
     const roster = (list) => collapseByline(list.filter((p) => p.name && !pendingField.test(p.name)));
-    const sources = [meta, structured, embedded.authors, dom].map(roster);
+    const dom = roster(people);
+    const sources = [...[meta, structured, embedded.authors].map(roster), dom];
     let primary = sources.find((s) => s.length) || [];
     for (const source of sources) {
       if (source.length <= primary.length) continue;
@@ -1769,7 +1817,8 @@
       if (names.size > groupByName(primary).size && primary.every((p) => names.has(bylineKey(p.name)))) primary = source;
     }
     if (!primary.length) primary = roster(getMetaValues('dc.creator', 'dcterms.creator', 'author').map((name) => person(name)));
-    const cards = bylineExtras(primary, embedded.owners, notes);
+    if (contributorLinks.size && bareRoster(primary, dom)) primary = dom;
+    const cards = bylineExtras(primary, embedded.owners, notes, contributorLinks);
     return reconcileByline(primary.length ? primary : cards, [...sources, cards], notes);
   }
 
@@ -1857,7 +1906,7 @@
   function mergeByline(row, paper) {
     const existing = collapseByline(displayAuthors(row)).slice();
     const incoming = collapseByline(displayAuthors(paper));
-    if (!existing.length) return incoming.map((p, i) => signedAuthor(p, i));
+    if (!existing.length || bareRoster(existing, incoming)) return incoming.map((p, i) => signedAuthor(p, i));
     const order = [], byKey = new Map(), names = new Map();
     const groups = groupByName(incoming);
     existing.forEach((p, i) => {
@@ -2023,6 +2072,7 @@
     const edited = [];
     for (const { row, index, author } of refs) {
       const updated = signedAuthor(combinePeople([author, profile]), index, author.isCorrespondingAuthor, author.isCoFirstAuthor);
+      if (author.contribution) updated.contribution = author.contribution;
       if (JSON.stringify(author) === JSON.stringify(updated)) continue;
       row.authorDetails = displayAuthors(row).slice();
       row.authorDetails[index] = updated;
@@ -2450,6 +2500,7 @@
       visits: (n) => n === 1 ? 'Opened once' : `Opened ${n} times`, paperCount: (n) => n === 1 ? '1 paper' : `${n} papers`,
       saved: 'Saved: ', languageError: 'Could not save your language preference.', storageError: 'Could not update history. Check storage and retry.',
       aliases: 'Also listed as', affiliations: 'Affiliations', roles: 'Position', subjects: 'Research topics',
+      contribution: 'Contribution to this paper',
       institution: 'Institution', location: 'Location', institutions: 'Institutions', locations: 'Locations',
       campus: 'Location', scholars: 'Scholars in your history', official: 'Official website', siteMissing: 'Not available', country: 'Country',
       emails: 'Email', links: 'Links', sources: 'Profile sources',
@@ -2508,6 +2559,7 @@
       visits: (n) => `打开 ${n} 次`, paperCount: (n) => `${n} 篇论文`,
       saved: '已记录：', languageError: '无法保存语言偏好。', storageError: '无法更新历史记录，请检查存储后重试。',
       aliases: '其他署名', affiliations: '单位', roles: '职务', subjects: '研究方向',
+      contribution: '本文贡献',
       institution: '单位', location: '地点', institutions: '当地单位', locations: '所在地',
       campus: '所在地', scholars: '已记录学者', official: '官网', siteMissing: '暂无可靠网址', country: '国家',
       emails: '邮箱', links: '相关链接', sources: '资料来源',
@@ -3088,7 +3140,7 @@
         !strings(row.authors) || !strings(row.sourceUrls) || !strings(row.evidence) || !strings(row.openTimes) ||
         row.openTimes?.some((t) => !isoTime(t))) return false;
     return !row.authorDetails || (Array.isArray(row.authorDetails) && row.authorDetails.every((a) =>
-      davObject(a) && typeof a.name === 'string' && fields(a, ['orcid']) && strings(a.roleNotes) &&
+      davObject(a) && typeof a.name === 'string' && fields(a, ['orcid', 'contribution']) && strings(a.roleNotes) &&
       personFields.every((field) => field === 'affiliationDetails' ? !a[field] || (Array.isArray(a[field]) && a[field].every(validUnit)) : strings(a[field]))));
   }
 
@@ -4525,6 +4577,7 @@
         summary.append(block);
       });
       for (const key of ['roles', 'subjects']) field(text[key], info[key]);
+      if (detail.author.contribution) field(text.contribution, [detail.author.contribution]);
       field(text.emails, info.emails.map((email) => external(`mailto:${email}`, email)));
       if (!identityKeys(info).length) summary.append(el('div', 'meta', text.noProfile));
       return summary;
@@ -5463,7 +5516,7 @@
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ['content', 'href', 'datetime', 'title', 'aria-label', 'aria-expanded', 'aria-controls', 'hidden', 'disabled',
+      attributeFilter: ['content', 'href', 'property', 'datetime', 'title', 'aria-label', 'aria-expanded', 'aria-controls', 'hidden', 'disabled',
         'data-email', 'data-email-address', 'data-contact-email', 'data-orcid', 'data-affiliation', 'data-affiliation-ids', 'data-location',
         'data-author-id', 'data-author-name', 'data-author-ref', 'data-profile-url', 'data-author-url', 'data-author-link', 'data-href', 'data-url',
         'aria-describedby', 'aria-details', 'aria-labelledby', 'aria-hidden', 'data-target', 'data-bs-target', 'data-orcid-id',

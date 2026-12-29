@@ -1,5 +1,6 @@
 # Changelog
 
+[0.13.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.13.1
 [0.13.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.13.0
 [0.12.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.12.0
 [0.11.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.11.1
@@ -21,6 +22,34 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.13.1] - 2026-12-29
+
+### English
+
+Paper Trail now reads the **Authors Info & Affiliations** section on Science-family articles, including [this Science Advances example](https://www.science.org/doi/10.1126/sciadv.ady5201). Update the existing script and reload the paper to fill in missing details without deleting your history.
+
+#### Fixed
+
+- The byline now links to the correct contributor panels, including collapsed or late panels. Corresponding authors who share an asterisk are distinguished by their linked footnotes. Email links are read, not opened.
+- Author details include available ORCIDs, publisher links, institutions and locations. Different departments on one campus retain their labels. Each author’s contribution stays with the selected paper rather than becoming a job title.
+
+#### Validation
+
+- A replay of the example’s public author markup with substituted names and emails identified the first and fifth authors as corresponding. Four ORCIDs and ten author–affiliation links matched Crossref. The simulated upgrade preserved visit times and preferences.
+
+### 简体中文
+
+Paper Trail 现在能读取 Science 系列论文的 **Authors Info & Affiliations** 资料区，包括[这篇 Science Advances 论文](https://www.science.org/doi/10.1126/sciadv.ady5201)。原位更新脚本并刷新论文页即可补全资料，无需删除历史。
+
+#### 修复
+
+- 按署名链接匹配作者资料，支持折叠和延迟加载的面板。多位通讯作者共用星号时，按各自指向的脚注区分。脚本只读取邮件链接，不会打开它。
+- 作者页显示可用的 ORCID、出版社站内链接、单位和地点。同一校区的不同院系名称都会保留。作者贡献只属于所选论文，不会记为职务。
+
+#### 验证
+
+- 使用样例的公开署名结构替换姓名和邮箱后回放，识别出第 1、5 位为通讯作者。4 个 ORCID 和 10 条作者与单位的关联均与 Crossref 一致。模拟升级保留了访问时间和偏好设置。
 
 ## [0.13.0] - 2026-12-29
 

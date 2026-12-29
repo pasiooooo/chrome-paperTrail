@@ -98,7 +98,9 @@ Tampermonkey 的[脚本同步](https://www.tampermonkey.net/faq.php?locale=zh&q=
 
 在支持的论文和 ScienceDirect 章节页，脚本可能自动展开可确定归属的页内邮箱控件。若资料仍不全，可手动打开出版社的作者卡片。归属明确时，脚本会补充 ORCID、邮箱、通讯作者标记或单位，不新增访问。它不会点击 `mailto:` 链接、发送消息、提交表单或关闭你打开的卡片。掩码邮箱和多人共用且未标明归属的卡片不会分配给任何作者。
 
-这些规则适用于 Wiley/Atypon、Taylor & Francis、Springer Nature、PMC 和 ScienceDirect 的常见布局。站点改版或要求验证时，部分信息仍可能无法读取。
+在提供 **Authors Info & Affiliations** 的 **Science 系列期刊**（如 Science Advances）页面上，资料区即使折叠也能读取。点击 Paper Trail 中的作者姓名，可查看页面提供的 ORCID、邮箱、单位、地点和出版社站内作者链接。**本文贡献**只显示这位作者在所选论文中的工作。多位通讯作者即使用同一个星号，也会按各自链接的脚注核对联系方式。
+
+相同的匹配规则也适用于 Wiley/Atypon、Taylor & Francis、Springer Nature、PMC 和 ScienceDirect 的常见布局。站点改版或要求验证时，部分信息仍可能无法读取。
 
 访问 Scopus、ORCID、Google Scholar、ResearchGate 或支持的高校个人主页时，若能唯一匹配，脚本会提示已匹配或已更新资料。在该页打开面板会直接显示对应作者。鼠标悬停在姓名旁的图标上可查看标识，点击访问已保存的链接。ScienceDirect 和 Scopus 中数字作者编号相同的链接合并为一个图标。访问个人主页不增加论文打开次数。
 

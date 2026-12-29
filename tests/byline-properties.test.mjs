@@ -130,3 +130,31 @@ test('repeated homonyms retain a separate position, contact and credit for each 
     assert.deepEqual(api.collapseByline(reduced), reduced);
   }
 });
+
+test('an article contribution survives replays without becoming a shared profile position', () => {
+  for (const name of names) for (const contribution of ['Supervision.', 'Data curation.', '写作与审阅']) {
+    const person = author(name, 0);
+    const row = { key: 'one', authorDetails: [{...person, contribution}] };
+    const peer = { key: 'two', authorDetails: [person] };
+    const merged = api.mergeByline(row, peer);
+    assert.equal(merged[0].contribution, contribution);
+    const index = api.authorIndex([{...row, authorDetails: merged}, peer]);
+    assert.equal(index.groups.length, 1);
+    assert.equal(index.byPaper.get('two')[0].author.contribution, undefined);
+    assert.deepEqual(Array.from(merged[0].roles), []);
+    const update = { authorDetails: [{...person, contribution: 'Revised credit.'}] };
+    assert.equal(api.mergeByline(row, update)[0].contribution, 'Revised credit.');
+  }
+});
+
+test('upgrading a names-only roster never appends verified homonyms as extra positions', () => {
+  for (const name of names) for (const reverse of [true, false]) {
+    const pair = [author(name, 0), author(name, 1)];
+    if (reverse) pair.reverse();
+    const old = { authors: [name, name] };
+    const current = { authorDetails: pair };
+    const repaired = api.mergeByline(old, current);
+    assert.deepEqual(Array.from(repaired, a => a.orcid), pair.map(a => a.orcid));
+    assert.deepEqual(api.mergeByline({authorDetails: repaired}, current), repaired);
+  }
+});
