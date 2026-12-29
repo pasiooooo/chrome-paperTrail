@@ -1,0 +1,132 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Script } from 'node:vm';
+
+const source=readFileSync(new URL('../paperTrail.user.js',import.meta.url),'utf8');
+const api=new Script(source.replace('init().catch(() => {});', `return {
+  collapseByline, reconcileByline, mergeByline, person, validOrcid, resolveCredits, authorIndex,
+  affiliationView, authorUnits, directoryPlaces, displayName, bylineKey, metaByline,
+  use(rows) { syncRecords(rows,true); }, addMeta(values) { metaSnapshot=values; },
+};`)).runInNewContext({URL,location:new URL('https://journal.example/article/a')});
+const ids=['0000-0000-0000-001X','0000-0000-0000-0028'];
+const names=['Alex Example','Robin Sample','李示例','Renée Muster','Chris Demo'];
+const author=(name,i)=>api.person(name,{orcid:ids[i]});
+const roster=(list)=>Array.from(list,p=>p.name);
+const repeat=(list,n)=>Array.from({length:n},()=>structuredClone(list)).flat();
+const identity = ({name,orcid,isFirstAuthor,isCorrespondingAuthor})=>[name,orcid,!!isFirstAuthor,!!isCorrespondingAuthor];
+
+test('mirror multiplicity and nesting cannot change byline order, owner or visit history',()=>{
+  for(let width=2;width<=names.length;width++) for(let copies=1;copies<=8;copies++) for(let owner=0;owner<width;owner++) {
+    const base=names.slice(0,width).map(author);
+    for(const mirrors of [repeat(base,copies),base.flatMap(p=>repeat([p],copies))]) {
+      mirrors.findLast(a=>a.name===names[owner]).isCorrespondingAuthor=true;
+      const restored=api.collapseByline(mirrors);
+      const authors=api.reconcileByline(base,[restored],new Map());
+      const expected=base.map((p,i)=>[p.name,p.orcid,!i,i===owner]);
+      assert.deepEqual(Array.from(authors,identity),expected);
+      const old={authorDetails:mirrors,visitCount:7,lastSeenAt:'2024-02-29'}, snapshot=structuredClone(old);
+      const repaired=api.mergeByline(old,{authorDetails:authors});
+      assert.deepEqual(Array.from(repaired,identity),expected);
+      assert.deepEqual(Array.from(api.mergeByline({authorDetails:repaired},{authorDetails:authors}),identity),expected);
+      assert.deepEqual(old,snapshot);
+    }
+  }
+});
+
+test('a conflicting identity, an anonymous homonym or an ambiguous role note is never a unique owner',()=>{
+  for(const name of names) for(const reverse of [false,true]) {
+    const pair=[author(name,0),author(name,1)]; if(reverse) pair.reverse();
+    assert.equal(api.collapseByline(pair).length,2);
+    assert.equal(api.collapseByline([api.person(name),api.person(name)]).length,2);
+    const note=new Map([['cor',{content:`Correspondence to ${name}`,corresponding:true}]]);
+    const out=api.reconcileByline(pair,[[{...api.person(name),isCorrespondingAuthor:true}]],note);
+    assert.ok(out.every(a=>!a.isCorrespondingAuthor));
+    const bad=api.reconcileByline([pair[0]],[[{...pair[1],isCorrespondingAuthor:true}]],new Map());
+    assert.equal(bad[0].orcid,pair[0].orcid);assert.ok(!bad[0].isCorrespondingAuthor);
+  }
+});
+
+test('single-digit ORCID corruption fails verification and parallel metadata never guesses a missing owner',()=>{
+  for(const id of ids) {
+    const bare=id.replaceAll('-','');
+    for(let i=0;i<16;i++) for(const c of '0123456789X') if(c!==bare[i]) {
+      assert.equal(api.validOrcid(bare.slice(0,i)+c+bare.slice(i+1)),'');
+    }
+    assert.equal(api.validOrcid('https://orcid.org/'+id+'?ref=fixture'),id);
+  }
+  for(let n=2;n<=5;n++) for(let m=0;m<=n;m++) {
+    const values=names.slice(0,n).map(n=>['citation_author',n]);
+    for(let i=0;i<m;i++) values.push(['citation_author_email',['person'+i,'example.invalid'].join('@')]);
+    api.addMeta(values);const authors=api.metaByline();assert.deepEqual(roster(authors),names.slice(0,n));
+    authors.forEach((a,i)=>assert.deepEqual(Array.from(a.emails),m===n?[['person'+i,'example.invalid'].join('@')]:[]));
+  }
+});
+
+test('replayed source fields stay stable; first and corresponding credit are local to each byline',()=>{
+  for(const name of names) for(const bit of [false,true]) for(const shared of [false,true]) {
+    const first=api.person('Other Contributor');const a={...author(name,0),isCorrespondingAuthor:bit,isCoFirstAuthor:shared};
+    const record={authorDetails:[first,a]};const later={authorDetails:[first,author(name,0)]};
+    const out=api.mergeByline(record,later);assert.equal(out[1].isFirstAuthor,shared);assert.equal(out[1].isCorrespondingAuthor,bit);
+    const index=api.authorIndex([{key:'a',...record},{key:'b',...later}]);
+    const group=index.byPaper.get('a')[1].group;assert.equal(group.refs.length,2);
+    assert.ok(!index.byPaper.get('b')[1].author.isCorrespondingAuthor);
+  }
+});
+
+test('the cache follows live history generations, and different campuses and countries keep distinct addresses',()=>{
+  const sites=[['Toronto ON M5S 1A1, Canada','Toronto','CA'],['London, UK','London','GB'],['Crawley WA 6009, Australia','Crawley','AU'],['Boulder CO, USA','Boulder','US'],['Minneapolis MN, USA','Minneapolis','US']];
+  const author={name:names[0],affiliations:sites.map(([place])=>'Example University, '+place)};
+  const rows=[{key:'a',authorDetails:[author]}];api.use(rows);
+  for(const [,name,country] of sites) {
+    const context={kind:'city',country};
+    const view=api.affiliationView(rows,'location',name,'all',context);
+    assert.equal(view.rows.length,1,name);assert.equal(view,api.affiliationView(rows,'location',name,'all',context));
+    assert.equal(api.affiliationView(rows,'location',name,'all',{...context,country:'FR'}).rows.length,0);
+  }
+  const before=api.authorIndex(rows);assert.equal(api.authorIndex(rows),before);
+  const empty=[];api.use(empty);assert.equal(api.authorIndex(empty).groups.length,0);
+  assert.equal(api.affiliationView(empty,'institution','Example University').rows.length,0);
+  api.use(rows);assert.notEqual(api.authorIndex(rows),before);
+});
+
+test('mixed repeats collapse only when every position follows the same run and period',()=>{
+  for(let width=2;width<=5;width++) for(let run=1;run<=4;run++) for(let block=1;block<=4;block++) {
+    const expected=names.slice(0,width);
+    const list=repeat(expected.flatMap(name=>repeat([api.person(name)],run)),block);
+    assert.deepEqual(roster(api.collapseByline(list)),expected);
+    if (run*block>1) {
+      const incomplete=list.slice(1);
+      assert.deepEqual(roster(api.collapseByline(incomplete)),roster(incomplete));
+    }
+  }
+});
+
+test('flattened address copies are redundant, but other campuses, hospitals and unknown cities survive', () => {
+  for (const city of ['Zurich', 'Fictional Borough']) for (const group of ['Water Group', 'Field Research Team']) {
+    const org = 'Department of Geology';
+    const raw = `${org}, ${group}, ${city}, Switzerland`;
+    const shorter = raw.replaceAll(',', '');
+    const hospital = `${org} Hospital`;
+    for (const list of [[raw, shorter, hospital], [hospital, shorter, raw]]) {
+      const units = api.authorUnits({ affiliations: repeat(list, 3) });
+      assert.deepEqual(roster(units).sort(), [org, hospital]);
+      const unit = units.find(u => u.name === org);
+      assert.equal(unit.description, group);
+      assert.deepEqual(Array.from(unit.locations, p => p.name), [city, 'Switzerland']);
+    }
+  }
+});
+
+test('repeated homonyms retain a separate position, contact and credit for each verified identity', () => {
+  for (const name of names) for (const copies of [1, 2, 4]) for (const reverse of [false, true]) {
+    const pair = ids.map((orcid, i) => api.person(name, { orcid, emails: [[`person${i}`, 'example.invalid'].join('@')] }));
+    if (reverse) pair.reverse();
+    const list = repeat(pair, copies);
+    list.at(-1).isCorrespondingAuthor = true;
+    const reduced = api.collapseByline(list);
+    assert.deepEqual(Array.from(reduced, a => [a.orcid, ...a.emails, !!a.isCorrespondingAuthor]),
+      pair.map((a, i) => [a.orcid, ...a.emails, i === 1]));
+    assert.deepEqual(api.collapseByline(reduced), reduced);
+  }
+});

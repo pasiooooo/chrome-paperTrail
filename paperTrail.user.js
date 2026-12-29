@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.12.0
+// @version      0.13.0
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
@@ -74,6 +74,7 @@
   let revealToken = -1;
   const attemptedEmails = new Set();
   let pendingEmail = null;
+  const disclosureOwners = new WeakMap();
   let matchedProfile = null;
   let profileNotice = '';
   let widget = null;
@@ -157,18 +158,21 @@
   }
 
   function findArticleJsonLd(items) {
-    const chapter = items.find((item) => jsonLdTypes(item).some((type) => /^(?:chapter|bookchapter)$/.test(type)));
-    if (chapter && isScienceDirectChapter()) return chapter;
-    const preferred = items.find((item) => {
+    const current = normalizeDoi(getFirstMeta('citation_doi', 'prism.doi', 'article:doi')) || normalizeDoi(location.pathname);
+    let best = null, score = 0;
+    for (const item of items) {
       const types = jsonLdTypes(item);
-      return types.includes('scholarlyarticle') || types.includes('medicalscholarlyarticle');
-    });
-    if (preferred || chapter) return preferred || chapter;
-
-    return items.find((item) => {
-      const types = jsonLdTypes(item);
-      return types.includes('article') && !types.some((type) => /newsarticle|blogposting|socialmediapost/.test(type));
-    }) || null;
+      const chapter = types.some((t) => /^(?:chapter|bookchapter)$/.test(t));
+      const scholarly = types.some((t) => /^(?:medical)?scholarlyarticle$/.test(t));
+      const article = types.includes('article') && !types.some((t) => /newsarticle|blogposting|socialmediapost/.test(t));
+      if (!chapter && !scholarly && !article) continue;
+      const doi = [item.doi, ...values(item.identifier).map((id) => id?.value || id?.['@id'] || id), item.url, item['@id']]
+        .map(normalizeDoi).find(Boolean);
+      if (current && doi && current !== doi) continue;
+      const rank = (doi && current ? 5 : 0) + (chapter && isScienceDirectChapter() ? 4 : scholarly ? 3 : chapter ? 2 : 1);
+      if (rank > score) { best = item; score = rank; }
+    }
+    return best;
   }
 
   function values(value) {
@@ -179,9 +183,18 @@
     return cleanText(typeof value === 'string' ? value : value?.name || value?.['@value']);
   }
 
+  const graphIndexes = new WeakMap();
   function resolveNode(node, items) {
     if (!node?.['@id']) return node;
-    return items.find((item) => item['@id'] === node['@id'] && item['@type']) || node;
+    if (!graphIndexes.has(items)) {
+      const index = new Map();
+      for (const item of items) {
+        const id = item['@id'];
+        if (id && item['@type'] && !index.has(id)) index.set(id, item);
+      }
+      graphIndexes.set(items, index);
+    }
+    return graphIndexes.get(items).get(node['@id']) || node;
   }
 
   const venueNodes = {
@@ -416,6 +429,7 @@
     const href = webLink(value);
     if (!href) return '';
     const url = new URL(href);
+    if (/%7B%7B/i.test(url.pathname) || (/^(?:www\.)?orcid\.org$/i.test(url.hostname) && !validOrcid(url.pathname.slice(1)))) return '';
     if (/^scholar\.google\./.test(url.hostname) && (url.searchParams.has('view_op') || url.searchParams.has('citation_for_view'))) return '';
     url.hash = '';
     // Keep identity parameters, never tracking, login or signed query strings.
@@ -427,8 +441,8 @@
   }
 
   function validOrcid(value) {
-    const digits = cleanText(value).replace(/^(?:https?:\/\/(?:www\.)?orcid\.org\/|orcid:?\s*)/i, '')
-      .replace(/\/$/, '').replace(/-/g, '').toUpperCase();
+    const digits = cleanText(value).replace(/^(?:https?:\/\/(?:www\.)?orcid\.org\/|orcid(?:\s+id)?\s*:?\s*)/i, '')
+      .replace(/\/?[?#].*$/, '').replace(/\/$/, '').replace(/-/g, '').toUpperCase();
     if (!/^\d{15}[\dX]$/.test(digits)) return '';
     let total = 0;
     for (const digit of digits.slice(0, 15)) total = (total + Number(digit)) * 2;
@@ -436,11 +450,13 @@
     return digits[15] === (check === 10 ? 'X' : String(check)) ? digits.match(/.{4}/g).join('-') : '';
   }
 
+  const pendingField = /\{\{[^{}]+\}\}|^(?:loading|please wait|not available|n\/a|undefined|null|\[object Object\]|正在加载|加载中|暂无)[.。…\s]*$/i;
+
   function emailOf(value) {
     let email = cleanText(value).replace(/^mailto:/i, '').split('?')[0];
     try { email = decodeURIComponent(email); } catch { /* keep the original */ }
     email = email.toLowerCase();
-    return /^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i.test(email) ? email : '';
+    return !/[*…•{}\[\]]|\.\./.test(email) && /^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i.test(email) ? email : '';
   }
 
   function nameKey(name) {
@@ -662,6 +678,12 @@
     let lastUnit = -1;
     pieces.forEach((part, i) => {
       const school = university.test(part) || schools.has(schoolKey(part)) || (usCampusCodes.has(schoolKey(part)) && countryInfo(pieces.at(-1))?.code === 'US');
+      // A trailing research group describes its department, not a city or a separate campus.
+      if (lastUnit >= 0 && !school && /(?:\b(?:group|team|program(?:me)?|project)|研究组|课题组|团队)$/i.test(part)) {
+        if (parent < 0) parent = lastUnit;
+        lastUnit = i;
+        return;
+      }
       if (localPlace.test(part) || (!unitPattern.test(part) && !school)) return;
       lastUnit = i;
       if (school) parent = i;
@@ -669,7 +691,7 @@
     if (lastUnit < 0) lastUnit = pieces.length >= 3 && countryInfo(pieces.at(-1)) ? 0 : pieces.length - 1;
     if (parent < 0) parent = lastUnit;
     const orgs = pieces.slice(0, lastUnit + 1);
-    let name = orgs[parent] || raw;
+    let name = pieces[parent] || raw;
     const campus = `${name}, ${pieces[lastUnit + 1]}`;
     if (parent === lastUnit && pieces[lastUnit + 1] && schools.has(schoolKey(campus))) {
       name = campus;
@@ -711,13 +733,13 @@
   function normalizeAffiliation(input, items = []) {
     const source = resolveNode(input, items);
     const raw = cleanText(source?.raw || labelOf(source) || source?.text);
-    if (!raw || raw.length > 2000) return null;
+    if (!raw || raw.length > 2000 || pendingField.test(raw)) return null;
     const parts = affiliationParts(raw);
     const parent = resolveNode(values(source?.parentOrganization)[0], items);
     const explicit = cleanText(source?.raw && source.name);
     const knownParent = university.test(parts.name) || schools.has(schoolKey(parts.name));
     const name = labelOf(parent) || (explicit && !/[,，]/.test(explicit) && !knownParent ? explicit : parts.name);
-    if (!name || name.length > 500) return null;
+    if (!name || name.length > 500 || pendingField.test(name)) return null;
     const description = cleanText(source?.description && source.raw ? source.description :
       parent ? [parts.description, parts.name].filter(Boolean).join(', ') : parts.description);
     const address = resolveNode(values(source?.address)[0], items);
@@ -729,14 +751,14 @@
     if (typeof address === 'string') entries.push(...address.split(/\s*[,，]\s*/));
     let labels = entries.length ? entries : parts.address;
     // Some older compact addresses lost the country completely when saved.
-    if (entries.length && source?.raw && !entries.some((p) => p.kind === 'country') && parts.address.length &&
+    if (entries.length && source?.raw && !entries.some((p) => p?.kind === 'country') && parts.address.length &&
         countrySuffix(parts.address.at(-1).replace(postalPart, ' ')).nation && !countryInfo(labelOf(entries.at(-1)))) labels = parts.address;
     let postal = cleanText(source?.postal || address?.postalCode || parts.address.join(' ').match(postalPart)?.[0]);
     const places = [];
     for (const place of labels) {
       const node = resolveNode(place, items);
       const label = cleanText(labelOf(node).replace(postalPart, (zip) => { postal ||= zip.trim(); return ' '; }));
-      if (!label || label.length > 100 || !/\p{L}/u.test(label) || /@|\b(?:road|street|avenue|P\.?O\.? Box)\b|号|邮编/i.test(label)) continue;
+      if (!label || label.length > 100 || pendingField.test(label) || !/\p{L}/u.test(label) || /@|\b(?:road|street|avenue|P\.?O\.? Box)\b|号|邮编/i.test(label)) continue;
       places.push({ name: label, kind: node?.kind, url: venueLink(node?.url || node?.['@id']) });
     }
     const last = places.find((p) => p.kind === 'country') || places.at(-1);
@@ -787,7 +809,8 @@
     for (const value of values(input).flatMap(affiliationEntries)) {
       const unit = normalizeAffiliation(value, items);
       if (!unit) continue;
-      const key = unitKey(unit);
+      const places = directoryPlaces(unit).filter((p) => p.kind !== 'country');
+      const key = JSON.stringify([unitKey(unit), ...places.map((p) => [p.kind, venueKey(placeLabel(p, unit))])]);
       const old = entries.get(key);
       if (old) {
         old.url ||= unit.url;
@@ -805,10 +828,36 @@
     return [...entries.values()];
   }
 
+  // Index only the current live generation. Never reuse a result for a filtered
+  // array or a different tab's revision. Limit retained detail views on large libraries.
+  const historyQueries = new Map();
+  let queryGeneration = -1;
+  function historyQuery(rows, key, build) {
+    if (rows !== records) return build();
+    if (queryGeneration !== dataGeneration) { historyQueries.clear(); queryGeneration = dataGeneration; }
+    if (historyQueries.has(key)) return historyQueries.get(key);
+    const result = build();
+    if (historyQueries.size >= 10) historyQueries.delete(historyQueries.keys().next().value);
+    historyQueries.set(key, result);
+    return result;
+  }
+
+  const parsedUnits = new WeakMap();
   function authorUnits(author) {
-    const details = values(author.affiliationDetails);
-    const originals = new Set(details.map((unit) => venueKey(unit.raw)));
-    return uniqueAffiliations([...details, ...values(author.affiliations).filter((raw) => !originals.has(venueKey(raw)))]);
+    const prior = parsedUnits.get(author);
+    if (prior && prior.generation === dataGeneration && prior.raw === author.affiliations && prior.details === author.affiliationDetails) return prior.units;
+    // Citation metadata often repeats a card's address without commas. Compare the
+    // whole text, never substrings: River University Hospital is not River University.
+    const key = (s) => venueKey(s).replace(/[,，;；\s]+/g, ' ').trim();
+    const parsed = uniqueAffiliations([...values(author.affiliationDetails), ...values(author.affiliations)]);
+    const complete = new Set();
+    for (const unit of parsed) if (unit.locations.length) {
+      complete.add(key(unit.raw));
+      complete.add(key(unit.name));
+    }
+    const units = parsed.filter((unit) => unit.locations.length || !complete.has(key(unit.raw)));
+    parsedUnits.set(author, { generation: dataGeneration, raw: author.affiliations, details: author.affiliationDetails, units });
+    return units;
   }
 
   function placeLabel(place, unit) {
@@ -828,6 +877,11 @@
   }
 
   function affiliationView(rows, type, label, role = 'all', { kind, country } = {}) {
+    return historyQuery(rows, JSON.stringify([type, label, role, kind, country]),
+      () => buildAffiliationView(rows, type, label, role, kind, country));
+  }
+
+  function buildAffiliationView(rows, type, label, role, kind, country) {
     const nation = type === 'location' && (!kind || kind === 'country') ? countryInfo(label) : null;
     const area = type === 'location' && kind !== 'country' ? areaNames(label, kind, country) : null;
     const isCountry = nation && (kind === 'country' || nation.name === label || !area);
@@ -908,6 +962,7 @@
 
   function affiliationFromDom(node) {
     const raw = node.getAttribute('data-affiliation') || affiliationText(node);
+    if (!node.childElementCount && !node.hasAttribute('data-location')) return normalizeAffiliation(raw);
     const address = node.querySelector('[itemprop="address"], [itemprop="location"], address, .address, .location');
     const unit = node.querySelector('.institution-name, .organization-name, .university-name, [itemprop="name"]');
     const anchor = (el) => el?.closest?.('a[href]') || el?.querySelector?.('a[href]');
@@ -939,7 +994,7 @@
         continue;
       }
       const normalize = field === 'emails' ? emailOf : ['links', 'sources'].includes(field) ? authorLink : labelOf;
-      out[field] = unique(values(data[field]).map(normalize).filter((s) => s && s.length <= 500));
+      out[field] = unique(values(data[field]).map(normalize).filter((s) => s && s.length <= 500 && !pendingField.test(s)));
     }
     const ids = unique([...values(data.orcid), ...out.links].map(validOrcid));
     out.orcid = ids.length === 1 ? ids[0] : '';
@@ -1002,6 +1057,7 @@
   // raw footnotes or infer a role from a bare dagger, asterisk or email address.
   function resolveCredits(authors, notes) {
     const owners = new Map();
+    const byName = groupByName(authors);
     for (const author of authors) {
       for (const note of author.roleNotes || []) {
         if (!owners.has(note)) owners.set(note, new Set());
@@ -1017,7 +1073,7 @@
         const n = { two: 2, three: 3, four: 4, 两: 2, 二: 2, 三: 3, 四: 4, 2: 2, 3: 3, 4: 4 }[ordinal?.[1]?.toLowerCase() || ordinal?.[2]];
         if (n && authors.length >= n) owners.set(note, new Set(authors.slice(0, n)));
       }
-      if (matches.length && matches.every((a) => authors.filter((b) => nameKey(a.name) === nameKey(b.name)).length === 1)) {
+      if (matches.length && matches.every((a) => byName.get(bylineKey(a.name)).length === 1)) {
         owners.set(note, new Set(matches));
       }
     }
@@ -1112,16 +1168,16 @@
 
   function fromJsonAuthor(input, items) {
     const node = resolveNode(input, items);
-    const name = labelOf(node) || cleanText([node?.givenName, node?.familyName].join(' '));
+    const name = labelOf(node) || cleanText(node?.fullName) || cleanText([node?.givenName || node?.firstName, node?.familyName || node?.lastName].join(' '));
+    const affiliations = [...values(node?.affiliation), ...values(node?.affiliations), ...values(node?.worksFor)];
     const links = [...values(node?.url), ...values(node?.sameAs), node?.['@id'], node?.profileUrl, node?.profile?.url, node?.authorUrl]
       .map((x) => profileLink(x?.['@id'] || x));
     const ids = values(node?.identifier).map((id) => typeof id === 'string' ? id :
       /orcid/i.test(id?.propertyID || id?.name) ? id.value : id?.['@id']);
     const author = person(name, {
       aliases: node?.alternateName, emails: [...values(node?.email), ...values(node?.emailAddress)], links, roles: node?.jobTitle,
-      subjects: node?.knowsAbout, orcid: [node?.orcid, ...ids],
-      affiliations: [...values(node?.affiliation), ...values(node?.worksFor)].map((x) => resolveNode(x, items)),
-      affiliationDetails: uniqueAffiliations([...values(node?.affiliation), ...values(node?.worksFor)], items),
+      subjects: node?.knowsAbout, orcid: [node?.orcid, node?.orcidId, node?.orcid_id, ...ids],
+      affiliations: affiliations.map((x) => resolveNode(x, items)), affiliationDetails: uniqueAffiliations(affiliations, items),
     });
     return structuredCredit(author, node);
   }
@@ -1157,18 +1213,28 @@
     });
   }
 
-  const authorNodes = '[itemprop="author"], .author-name, .authorName, .author-info, .chapter-author, .chapter-authors .author, .authors .author, .author-list .author, .loa__author, [rel~="author"], [data-author-name], [data-author-id], .authors a[href*="/author/"], .author-group a[href*="/author/"], .byline a[rel="author"], .authors > a[href]:not([href^="#"]):not([href^="mailto:"]):not([href*="orcid.org"])';
-  const authorCards = '.author-card, .author-popover, .author-details, .author-modal, .author-overlay, .author-panel, .author-workspace, [data-testid="author-details"], [data-testid="author-card"], [role="dialog"], [role="tooltip"]';
+  // Index semantic roles, not hostnames. A responsive mirror or an author card
+  // supplies evidence about an existing byline, not a second list of people.
+  const nameNodes = '.author-name, .authorName, .loa__author-name, .author-info__name, .authorNameLink, .contrib-name, [data-test="author-name"], [data-testid="author-name"], [itemprop="name"]';
+  const authorRows = '.author, .chapter-author, [itemprop="author"], .loa__author, .loa__item, .entryAuthor, .contrib, .c-article-author-list__item, .author-wrap, .author-item';
+  const authorNodes = '[itemprop="author"], .author-name, .authorName, .chapter-author, .chapter-authors .author, .authors .author, .author-list .author, .loa__author, .loa__author-name, .entryAuthor .author, .contrib-group .contrib, .authors-list .full-name, .c-article-author-list a[data-test="author-name"], [data-testid="author-name"], [rel~="author"], [data-author-name], [data-author-id], .authors a[href*="/author/"], .author-group a[href*="/author/"], .authors > a[href]:not([href^="#"]):not([href^="mailto:"]):not([href*="orcid.org"])';
+  const personCards = '.author-info, .author-card, .author-popover, .author-details, .author-modal, .author-overlay, .author-panel, .author-workspace, .loa__author-info, .author-tooltip, .author-popup, .authorInfo, [data-testid="author-details"], [data-testid="author-card"]';
+  const authorCards = `${personCards}, [role="dialog"], [role="tooltip"], .popover, .email-popover, [popover]`;
+  const targetAttrs = ['aria-controls', 'aria-describedby', 'aria-details', 'data-target', 'data-bs-target', 'data-popover-content', 'popovertarget'];
+  const mailIcons = '.icon-envelope, .icon-email, .icon-mail, .icon-mail_outline, .fa-envelope, .icon-corresponding-author, [class*="icon-envelope"], [class*="email-icon"], [data-icon="envelope"], [data-icon="email"]';
+  const controlNodes = `button, a[href^="#"], [name^="bau"], [data-author-id], ${targetAttrs.map((field) => `[${field}]`).join(',')}, ${mailIcons}`;
   const scienceDirectAuthorGroup = '#author-group, .author-group, .chapter-authors, .chapter-author-group, .chapter-author-list, [data-testid*="author-group" i], .chapter-header .authors, .chapter-byline, .author-group__authors, .chapter-header [data-testid="authors"]';
   const correspondence = /correspond(?:ing|ence|ent)|corresp\b|通讯作者|通信作者|联系作者/i;
-  const institutionNotes = '.affiliations li, .affiliations > div, .affiliations > p, .affiliation, .author-affiliation, .institution, [id^="aff" i], [id^="af0" i], [data-affiliation-id]';
+  const institutionNotes = '.affiliations li, .affiliations > div, .affiliations > p, .affiliation, .author-affiliation, .institution, .affiliation-text, .c-article-author-affiliation, .aff, [id^="aff" i], [id^="af0" i], [data-affiliation-id]';
   const noteNodes = `${institutionNotes}, [id^="cor" i], .correspondence, .corresponding-author, .corresp, .author-notes, .author-notes li, .author-notes p, .author-note, .author-footnote, .footnote, [role="doc-footnote"], [id^="fn" i], [id^="equal" i], .equal-contribution, .equal-contrib, .co-first-author, .author-contributions, .author-contributions p`;
-  const unrelated = 'nav, footer, .coauthors, .co-author, .coauthor, .collaborators, .publications, .references, #references, .related-articles, #gsc_rsb_co, [role="doc-bibliography"], .editors, .editor-group, [itemprop="editor"], .recommendations, .related-chapters, .chapter-navigation, .table-of-contents, [data-testid*="recommend" i]';
-  const affiliationNodes = '[itemprop="affiliation"], [itemprop="worksFor"], .affiliation, .author-affiliation, .institution, .organization, [data-affiliation]';
+  const unrelated = 'nav, footer, .coauthors, .co-author, .coauthor, .collaborators, .publications, .references, #references, .ref-list, .citation-list, .related-articles, #gsc_rsb_co, [role="doc-bibliography"], .editors, .editor-group, [itemprop="editor"], .recommendations, .related-chapters, .chapter-navigation, .table-of-contents, [data-testid*="recommend" i]';
+  const affiliationNodes = '[itemprop="affiliation"], [itemprop="worksFor"], .affiliation, .author-affiliation, .author-affiliations, .author-info__affiliation, .affiliation-text, .affil, .aff, .institution, .organization, .c-article-author-affiliation__address, [data-test="author-affiliation"], [data-affiliation]';
   const textOf = (node) => cleanText(node?.getAttribute?.('content') || node?.textContent);
 
   function mailAddresses(text) {
-    return cleanText(text).replace(/%40/gi, '@').match(/[\w.+%-]+@[\w.-]+\.[a-z]{2,}/gi) || [];
+    // Consume masking characters with the token: never save the suffix of a***z@… as a different address.
+    const tokens = cleanText(text).replace(/%40/gi, '@').match(/[\w.+%*…•{}\[\]-]+@[\w.*…•{}-]+\.[a-z]{2,}(?![\w*…•-])/gi);
+    return tokens ? unique(tokens.map(emailOf)) : [];
   }
 
   // Keep explicit target IDs even if two notes reuse the same printed symbol.
@@ -1196,9 +1262,11 @@
   }
 
   function affiliationText(node) {
+    if (!node.childElementCount) return textOf(node).replace(/^affiliation\s*:\s*/i, '');
     const copy = node.cloneNode(true);
-    for (const mark of copy.querySelectorAll('sup, .label, .affiliation-label, .affiliation-number, [role="doc-backlink"]')) mark.remove();
-    return textOf(copy).replace(/^[,.:;\s]+/, '');
+    for (const mark of copy.querySelectorAll('sup, .label, .affiliation-label, .affiliation-number, [role="doc-backlink"], .c-article-author-affiliation__authors-list, .author-emails, a[href^="mailto:"]')) mark.remove();
+    for (const br of copy.querySelectorAll('br')) br.replaceWith(', ');
+    return textOf(copy).replace(/^(?:affiliation\s*:\s*|[,.:;\s]+)/i, '').replace(/[,;\s]+$/, '');
   }
 
   function bylineNotes() {
@@ -1224,10 +1292,14 @@
     return notes;
   }
 
-  function contactInfo(root) {
+  function contactInfo(root, scoped = false) {
     const data = { emails: [], affiliations: [], affiliationDetails: [], links: [], orcid: [], roles: [], subjects: [] };
     if (!root?.querySelectorAll) return data;
-    const own = (selector) => Array.from(root.querySelectorAll(selector)).filter((node) => !node.closest(unrelated));
+    const own = (selector) => !root.childElementCount ? [] : Array.from(root.querySelectorAll(selector)).filter((node) => {
+      if (node.closest(unrelated)) return false;
+      const card = scoped && node.closest(authorCards);
+      return !card || card === root || !root.contains(card);
+    });
     const links = [root, ...own('a[href], [itemprop="url"], [data-profile-url], [data-author-url], [data-href], [data-url], [data-profile], [data-author-link]')];
     for (const a of links) {
       const href = a.getAttribute?.('data-profile-url') || a.getAttribute?.('data-author-url') || a.getAttribute?.('data-author-link') ||
@@ -1240,18 +1312,33 @@
             /\/(?:authors?|profiles?|people|researchers?)\//i.test(url) || /profile|homepage|个人主页/i.test(textOf(a)))) data.links.push(url);
       }
     }
-    for (const node of [root, ...own('[data-orcid], [data-email], [data-email-address], [data-contact-email], [itemprop="email"], .email, .orcid, [itemprop="identifier"]')]) {
-      data.orcid.push(node.getAttribute?.('data-orcid') || textOf(node));
+    for (const node of [root, ...own('[data-orcid], [data-orcid-id], [data-email], [data-email-address], [data-contact-email], [itemprop="email"], .email, .orcid, .author-orcid, [itemprop="identifier"], [title*="orcid" i], [aria-label*="orcid" i]')]) {
+      for (const attr of ['data-orcid', 'data-orcid-id', 'content', 'aria-label', 'title']) {
+        const value = node.getAttribute?.(attr);
+        if (value && validOrcid(value)) data.orcid.push(value);
+      }
+      if (node !== root || root.matches?.('.orcid, [itemprop="identifier"]')) data.orcid.push(textOf(node));
       const attributes = ['data-email', 'data-email-address', 'data-contact-email', 'aria-label', 'title', 'data-tooltip', 'data-value']
         .map((key) => node.getAttribute?.(key)).filter(Boolean).join(' ');
       data.emails.push(...mailAddresses(attributes));
       if (node !== root || node.matches?.('.email, [itemprop="email"]')) data.emails.push(...mailAddresses(textOf(node)));
     }
     if (root.getAttribute?.('data-affiliation')) data.affiliations.push(root.getAttribute('data-affiliation'));
-    for (const node of own(affiliationNodes)) {
-      data.affiliations.push(node.getAttribute('data-affiliation') || affiliationText(node));
-      const detail = affiliationFromDom(node);
-      if (detail) data.affiliationDetails.push(detail);
+    const fields = own(affiliationNodes);
+    if (root.matches?.(authorCards)) {
+      for (const p of own('p, address')) {
+        const line = textOf(p);
+        if (line.length <= 1000 && (unitPattern.test(line) || schools.has(schoolKey(line.split(/[,，]/, 1)[0]))) &&
+            !p.closest(affiliationNodes) && !p.querySelector(affiliationNodes) &&
+            !/@|orcid|other articles|search for|correspondence|research interests|contributed/i.test(line)) fields.push(p);
+      }
+    }
+    for (const field of fields) {
+      const parts = field.matches('.author-affiliations') ? field.querySelectorAll('li, p') : [];
+      for (const node of parts.length ? parts : [field]) {
+        const detail = affiliationFromDom(node);
+        if (detail) { data.affiliations.push(detail.raw); data.affiliationDetails.push(detail); }
+      }
     }
     for (const node of own('[itemprop="jobTitle"], .job-title, .position')) data.roles.push(textOf(node));
     for (const node of own('[itemprop="knowsAbout"], .research-interests')) data.subjects.push(textOf(node));
@@ -1260,9 +1347,11 @@
 
   function authorLabel(node) {
     if (!node) return '';
+    const explicit = node.getAttribute('data-author-name');
+    if (explicit || !node.childElementCount) return cleanText(explicit || textOf(node)).replace(/[,;*†‡✉\s]+$/u, '');
     const copy = node.cloneNode(true);
-    for (const mark of copy.querySelectorAll('sup, svg, .author-ref, .orcid, .email, a[href^="mailto:"], a[href^="#aff"], .affiliation, [aria-hidden="true"], .visually-hidden, .sr-only, .u-visually-hidden, .react-xocs-icon-only-link')) mark.remove();
-    return cleanText(node.getAttribute('data-author-name') || textOf(copy));
+    for (const mark of copy.querySelectorAll(`sup, svg, .author-ref, .orcid, .email, a[href^="mailto:"], a[href^="#aff"], a[href*="orcid.org"], .affiliation, [aria-hidden="true"], .visually-hidden, .sr-only, .u-visually-hidden, .react-xocs-icon-only-link, ${personCards}, ${mailIcons}`)) mark.remove();
+    return textOf(copy).replace(/[,;*†‡✉\s]+$/u, '');
   }
 
   function bylineName(node) {
@@ -1273,18 +1362,20 @@
 
   function cardName(card) {
     return cleanText(card.getAttribute('data-author-name')) || bylineName(card) ||
-      authorLabel(card.querySelector('.author-name, [itemprop="name"], .name, .author-card-title, .author-panel__name') || card.querySelector('h2, h3, h4'));
+      authorLabel(card.querySelector(`${nameNodes}, .name, .author-card-title, .author-panel__name`) || card.querySelector('h2, h3, h4'));
   }
 
   function authorEvidence(scope, notes) {
-    const data = contactInfo(scope);
+    const data = contactInfo(scope, true);
     const refs = [];
     const markers = 'sup, .author-ref, [href^="#"], [data-affiliation-ids], [data-rid], [data-corresponding], [data-co-first], [data-equal-contrib], [data-equal-contribution], [title], [aria-label], [alt], [aria-controls], [aria-describedby], [data-target], [class*="corresp" i], .equal-contrib, .equal-contribution, .co-first-author, svg title, svg use';
-    for (const node of [scope, ...Array.from(scope.querySelectorAll?.(markers) || [])]) {
+    for (const node of [scope, ...scope.childElementCount ? scope.querySelectorAll(`${markers}, ${mailIcons}`) : []]) {
+      if (node !== scope && node.closest(authorCards) && scope.contains(node.closest(authorCards)) && !scope.matches(authorCards)) continue;
       if (!node.getAttribute) continue;
       const attr = (key) => node.getAttribute(key) || '';
       const label = ['aria-label', 'title', 'alt', 'class', 'xlink:href'].map(attr).join(' ') + (node.matches('svg title, svg use') ? textOf(node) + attr('href') : '');
-      if (isExplicit(attr('data-corresponding')) || correspondence.test(label)) data.isCorrespondingAuthor = true;
+      if (isExplicit(attr('data-corresponding')) || correspondence.test(label) ||
+          (node.matches(mailIcons) && node.closest('.loa, .loa__author, .article-header__authors, .contrib-group, .c-article-author-list, .art-authors') && !node.closest(`${authorCards}, .share, .social-share`))) data.isCorrespondingAuthor = true;
       if (isExplicit(attr('data-co-first')) || sharedFirst.test(label)) data.isCoFirstAuthor = true;
       if (isExplicit(attr('data-equal-contrib')) || isExplicit(attr('data-equal-contribution')) || equalContribution.test(label)) {
         (data.roleNotes ??= []).push(equalMarker);
@@ -1300,17 +1391,6 @@
       for (const id of ids) {
         const key = id.replace(/^#/, '');
         if (notes.has(key.toLowerCase()) || /^b?(?:aff|cor|af)\d+$/i.test(key)) refs.push(key);
-        const card = document.getElementById?.(key);
-        if (!card || !card.matches(authorCards) || card.closest(unrelated) || card.querySelectorAll('.author-name, [itemprop="author"]').length > 1) continue;
-        // A single popover can serve every author. Named cards are matched separately below.
-        if (cardName(card)) continue;
-        const owners = Array.from(document.querySelectorAll('[aria-controls], [aria-describedby], [data-target], a[href^="#"]')).filter((owner) =>
-          ['aria-controls', 'aria-describedby', 'data-target', 'href'].some((attribute) => cleanText(owner.getAttribute(attribute)).split(/\s+/).some((id) => id.replace(/^#/, '') === key)));
-        if (owners.length !== 1 || owners[0] !== node || conflictingMailOwner(card, node)) continue;
-        const extra = contactInfo(card);
-        if (unique(extra.emails.map(emailOf)).length > 1) extra.emails = [];
-        for (const field of Object.keys(extra)) data[field].push(...extra[field]);
-        if (correspondence.test(textOf(card))) data.isCorrespondingAuthor = true;
       }
     }
     applyNotes(data, notes, refs);
@@ -1320,14 +1400,14 @@
   // These are document-local references (e.g. bau2-profile → au2), not identity keys.
   function authorRef(value) {
     const id = cleanText(value).replace(/^#/, '').replace(/-(?:profile|email|correspondence|details)$/i, '').replace(/^b(?=au\d)/i, '');
-    return /^(?:au(?:thor)?[-_]?\d+|[\w-]{1,70})$/i.test(id) ? id : '';
+    return /^[\w.:\-]{1,150}$/.test(id) ? id : '';
   }
 
   function rememberOwner(owners, id, name) {
-    const key = authorRef(id);
+    const key = id?.nodeType === 1 ? id : authorRef(id);
     if (!key) return;
     if (!owners.has(key)) owners.set(key, name);
-    else if (nameKey(owners.get(key)) !== nameKey(name)) owners.set(key, null);
+    else if (bylineKey(owners.get(key)) !== bylineKey(name)) owners.set(key, null);
   }
 
   function ownerRefs(node) {
@@ -1339,7 +1419,7 @@
     const sd = isScienceDirectArticle();
     const group = sd && (document.querySelector('#author-group') || Array.from(document.querySelectorAll(scienceDirectAuthorGroup)).find((el) => !el.closest(unrelated)));
     const people = [];
-    const visited = new Set();
+    const visited = new Set(), replicas = new Map();
     const candidates = group ? group.querySelectorAll('a, button, [itemprop="author"], .author, .chapter-author, .author-name, .author-info, [data-author-name], [data-author-id], .react-xocs-alternative-link, .given-name') : document.querySelectorAll(authorNodes);
     for (let node of candidates) {
       let pairedName = '';
@@ -1349,49 +1429,52 @@
           node = node.nextElementSibling;
         } else node = node.parentElement;
       }
-      if (node.matches?.('button') && isEmailDisclosure(node)) continue;
+      if (visited.has(node) || visited.has(node.parentElement) || node.matches?.('button') && isEmailDisclosure(node)) continue;
       if (!node || node === group || node.closest?.(unrelated) || node.closest?.(authorCards) ||
           node.closest?.('sup, .author-ref, .react-xocs-icon-only-link, a[href^="mailto:"], a[href*="orcid.org"], .affiliations, .correspondence')) continue;
       if (node.querySelectorAll?.('.given-name')?.length > 1) continue;
       let name = pairedName || bylineName(node);
       if (!name && node.cloneNode) {
-        const label = node.querySelector('[itemprop="name"], [data-author-name], .author-name, .authorName, [rel~="author"], .name') || node;
+        const label = node.querySelector(`${nameNodes}, [data-author-name], [rel~="author"], .full-name, .name`) || node;
         name = cleanText(node.getAttribute('data-author-name')) || authorLabel(label);
       }
       if (!name || name.length > 160 || !/\p{L}/u.test(name) || name.includes('@') || /^(?:(?:show (?:more|less)|view (?:more|profile|affiliations)|author links?|authors?|e-?mail|corresponding author|orcid|expand|collapse)\b|显示更多|收起|展开|邮箱)/i.test(name)) continue;
-      const card = node.closest?.('.author, .author-info, .chapter-author, [itemprop="author"], .loa__author, li') || node;
-      const scope = card === group || card.querySelectorAll?.('.given-name, .author-name')?.length > 1 ? node : card;
-      if (visited.has(scope) || Array.from(visited).some((parent) => parent.contains?.(node))) continue;
+      const card = node.closest?.(`${authorRows}, li`) || node;
+      const scope = card === group || (card !== node && card.querySelectorAll('.given-name, .author-name').length > 1) ? node : card;
+      if (visited.has(scope)) continue;
       visited.add(scope);
-      const controls = [scope, node, ...Array.from(scope.querySelectorAll?.('[name^="bau"], [data-author-id], [aria-controls]') || [])];
-      for (const control of controls) {
-        for (const id of [...ownerRefs(control), control.getAttribute?.('aria-controls')]) rememberOwner(owners, id, name);
-      }
       const parts = [scope];
+      // A detail card can be local to a row without a label or a document ID.
+      for (const panel of scope.querySelectorAll?.(personCards) || []) rememberOwner(owners, panel, name);
       // On some publishers the correspondence and email controls are siblings of the name.
       for (let next = scope.nextElementSibling; next && parts.length < 8; next = next.nextElementSibling) {
         if (next.querySelector('.given-name, .surname, .author-name, [itemprop="author"]') || next.matches('.author, .author-name, .chapter-author, [itemprop="author"]')) break;
-        if (!next.matches('sup, .author-ref, .react-xocs-icon-only-link, a[href^="mailto:"], a[href^="#"], [data-email], [data-email-address], [aria-label*="correspond" i], .corresponding-author') && !isEmailDisclosure(next)) break;
+        if (!next.matches(`sup, .author-ref, .react-xocs-icon-only-link, a[href^="mailto:"], a[href^="#"], [data-email], [data-email-address], [aria-label*="correspond" i], .corresponding-author, ${mailIcons}`) && !isEmailDisclosure(next)) break;
         if (ownerRefs(next).some((id) => /^au\d+$/i.test(id) && !ownerRefs(node).includes(id))) break;
         parts.push(next);
       }
-      if (emailButtons) {
-        for (const part of parts) {
-          for (const control of [part, ...Array.from(part.querySelectorAll?.('button') || [])]) {
-            if (!isEmailDisclosure(control)) continue;
-            const key = nameKey(name);
-            const previous = emailButtons.get(control);
-            emailButtons.set(control, previous === undefined || previous === key ? key : null);
+      const signature = !group && parts.length === 1 ? scope.outerHTML : '';
+      for (const part of parts) {
+        for (const control of [part, ...part.childElementCount ? part.querySelectorAll(controlNodes) : []]) {
+          if (control.closest?.(authorCards)) continue;
+          const ids = targetAttrs.flatMap((field) => (control.getAttribute?.(field) || '').split(/\s+/));
+          const href = control.getAttribute?.('href') || '';
+          for (const id of [...ownerRefs(control), ...ids, href.startsWith('#') && href.slice(1)]) if (id) rememberOwner(owners, id, name);
+          if (emailButtons && (isEmailDisclosure(control) || control.matches?.(mailIcons) || ids.some(Boolean))) {
+            const key = bylineKey(name), prior = emailButtons.get(control);
+            emailButtons.set(control, prior === undefined || prior === key ? key : null);
           }
         }
       }
+      if (signature && replicas.has(signature)) { people.push(replicas.get(signature)); continue; }
       const authors = parts.map((part) => {
         const info = authorEvidence(part, notes);
         if (part === scope) info.links.push(profileLink(node.closest?.('a[href]')?.href));
-        if (!info.emails.length && part.matches?.('.author, [itemprop="author"], .author-info')) info.emails.push(...inlineEmails(part));
+        if (!info.emails.length && part.matches?.('.author, [itemprop="author"]') && !part.querySelector(authorCards)) info.emails.push(...inlineEmails(part));
         return authorCredit(person(name, info), info);
       });
-      people.push(sameByline(authors, people.length));
+      people.push(authors.length === 1 ? authors[0] : sameByline(authors, people.length));
+      if (signature) replicas.set(signature, people.at(-1));
     }
     if (!people.length && group && isScienceDirectChapter() && !group.querySelector?.('button, a, .affiliation, .editors')) {
       const byline = textOf(group).replace(/^(?:authors?|by)\s*:?\s*/i, '');
@@ -1400,6 +1483,13 @@
         return split.every((label) => /\S\s+\S/.test(label)) ? split : [part];
       });
       if (names.every((s) => s && s.length < 100 && !/[@:]/.test(s))) people.push(...names.map((s) => person(s)));
+    }
+    // Only after all rows have been indexed can we distinguish a private target
+    // from a portal shared by multiple controls. Named cards still resolve separately.
+    for (const [button, owner] of emailButtons || []) {
+      const shared = targetAttrs.some((attr) => (button.getAttribute(attr) || '').split(/\s+/).some((id) => owners.get(authorRef(id)) === null));
+      if (shared) emailButtons.set(button, null);
+      disclosureOwners.set(button, { key: shared ? null : owner, token: navigationToken });
     }
     return people;
   }
@@ -1460,18 +1550,31 @@
 
   function articleState(doi) {
     const result = { dates: {}, notes: new Map(), authors: [], owners: new Map() };
-    if (!isScienceDirectArticle()) return result;
+    const sd = isScienceDirectArticle();
+    if (!sd && !doi) return result;
     const pii = location.pathname.match(/\/pii\/([^/]+)/i)?.[1];
     const matches = (obj) => (!doi || !obj?.doi || normalizeDoi(obj.doi) === doi) &&
       (!pii || !obj?.pii || cleanText(obj.pii).toLowerCase() === pii.toLowerCase());
-    for (const script of document.querySelectorAll(`${stateScripts}, script:not([src]):not([type])`)) {
+    const selector = sd ? `${stateScripts}, script:not([src]):not([type])` : 'script[type="application/json"], script#__NEXT_DATA__';
+    for (const script of document.querySelectorAll(selector)) {
       const source = script.textContent.trim();
       if (source.length > 10000000 || !/author|history|received|revised|accepted|availableOnline|versionOfRecord/i.test(source)) continue;
       let state;
       try { state = JSON.parse(source.replace(/^(?:window\.)?__(?:PRELOADED_STATE|INITIAL_STATE)__\s*=\s*/, '').replace(/;$/, '')); }
       catch { continue; }
       const root = state?.props?.pageProps || state?.initialState || state;
-      if (!root || !matches(root) || !matches(root.article) || !matches(root.article?.metadata) || !matches(root.chapter)) continue;
+      if (!root) continue;
+      if (!sd) {
+        // Unrelated search results and bibliographies often use the same schema.
+        // Only consume the directly identified front matter, never descend into related works.
+        for (const part of [root.article, root.article?.metadata, root.documentMetadata, root.metadata, root]) {
+          if (normalizeDoi(part?.doi || part?.DOI) !== doi) continue;
+          const people = values(part.authors || part.author).map((p) => fromJsonAuthor(p, [])).filter((p) => p.name);
+          if (people.length > result.authors.length) result.authors = people;
+        }
+        continue;
+      }
+      if (!matches(root) || !matches(root.article) || !matches(root.article?.metadata) || !matches(root.chapter)) continue;
       const people = [];
       const visit = (node, key, depth = 0) => {
         if (!node || depth > 10) return;
@@ -1523,7 +1626,7 @@
     return text.length <= 1500 ? unique(mailAddresses(text).map(emailOf)) : [];
   }
 
-  const contactNodes = '.correspondence, .corresponding-author, .corresp, [id^="corresp" i], [id^="cor0" i], .author-emails, .email-address, .e-address, a[name$="-profile"], a[data-author-id], a[data-author-ref], [data-author-ref], [data-author-id][data-email]';
+  const contactNodes = '.correspondence, .corresponding-author, .corresp, #corresponding-author, .c-article-author-affiliation, [data-test="correspondence"], [id^="corresp" i], [id^="cor0" i], .author-emails, .email-address, .e-address, a[name$="-profile"], a[data-author-id], [data-author-ref], [data-author-id][data-email]';
 
   function mentionsAuthor(content, name) {
     const full = cleanText(name);
@@ -1536,36 +1639,119 @@
   }
 
   function bylineExtras(primary, owners, notes) {
-    const extras = new Map();
-    const names = primary.map((p) => nameKey(p.name));
-    for (const card of document.querySelectorAll(`${authorCards}, ${contactNodes}`)) {
-      if (card.closest(unrelated) || card.querySelectorAll('.given-name, .author-name').length > 1) continue;
-      const panel = card.matches(authorCards);
+    const names = groupByName(primary), extras = new Map(), replicas = new Set();
+    const cards = new Set(document.querySelectorAll(`${authorCards}, ${contactNodes}`));
+    for (const id of owners.keys()) {
+      if (typeof id !== 'string') continue;
+      const target = document.getElementById?.(id);
+      if (target && !target.matches('a, button, sup, form, input') && !target.closest(unrelated) &&
+          target.querySelector('a[href*="orcid.org"], a[href^="mailto:"], [data-orcid], [itemprop="email"]')) cards.add(target);
+    }
+    for (const card of cards) {
+      if (card.closest(unrelated) || card.querySelector('textarea, form') || card.querySelectorAll('.author-name, .contrib-name').length > 1) continue;
+      const signature = `${owners.get(card) || ''}\n${card.outerHTML}`;
+      if (signature && replicas.has(signature)) continue;
+      if (signature) replicas.add(signature);
       const label = cardName(card) || (card.matches('a') ? authorLabel(card) : '');
-      const known = unique(panelOwnerRefs(card).map((id) => owners.get(id)));
-      if (known.length > 1) continue;
-      let name = known[0] || '';
-      if (names.includes(nameKey(label))) {
-        if (name && nameKey(name) !== nameKey(label)) continue;
-        name = label;
+      const known = unique([card, ...panelOwnerRefs(card)].map((id) => owners.get(id)).filter(Boolean).map(bylineKey));
+      const named = bylineKey(label), content = textOf(card);
+      const personLabel = card.querySelector('.author-name, .author-info__name, .author-card-title, .author-panel__name');
+      if (known.length > 1 || (known.length && named !== known[0] && (names.has(named) || personLabel || card.hasAttribute('data-author-name')))) continue;
+      const specific = card.matches(personCards);
+      let keys = names.has(named) ? [named] : known;
+      const sharedUnit = card.querySelector('.c-article-author-affiliation__address');
+      if (!keys.length && content.length <= 2000) {
+        const mentions = primary.filter((p) => mentionsAuthor(content, p.name));
+        if (mentions.length === 1 || sharedUnit) keys = mentions.map((p) => bylineKey(p.name));
       }
-      const content = textOf(card);
-      if (!name && !panel && content.length <= 800) {
-        const matches = primary.filter((p) => mentionsAuthor(content, p.name));
-        if (matches.length === 1) name = matches[0].name;
-      }
-      if (!primary.length && card.matches('.author-card')) name = label;
-      if (!name || name.length > 160 || (primary.length && !names.includes(nameKey(name)))) continue;
+      if (!primary.length && specific && named && label.length <= 160 && !pendingField.test(label)) keys = [named];
+      if (!keys.length) continue;
       const info = authorEvidence(card, notes);
       if (!info.emails.length) info.emails.push(...inlineEmails(card));
-      if (unique(info.emails.map(emailOf)).length > 1 && !names.includes(nameKey(label))) info.emails = [];
+      if (unique(info.emails.map(emailOf)).length > 1 && !names.has(named)) info.emails = [];
       if (correspondence.test(content)) info.isCorrespondingAuthor = true;
-      const entry = authorCredit(person(name, info), info);
-      const key = nameKey(name);
-      if (!extras.has(key)) extras.set(key, []);
-      extras.get(key).push(entry);
+      for (const key of keys) {
+        const slots = names.get(key);
+        if (primary.length && !slots) continue;
+        const name = slots?.[0].name || label;
+        const fields = sharedUnit ? { affiliations: info.affiliations, affiliationDetails: info.affiliationDetails } : info;
+        const entry = authorCredit(person(name, fields), fields);
+        if (slots?.length > 1 && (!entry.orcid || slots.filter((p) => p.orcid === entry.orcid).length !== 1)) continue;
+        const slot = slots?.length > 1 ? `${key}:${entry.orcid}` : key;
+        if (!extras.has(slot)) extras.set(slot, []);
+        extras.get(slot).push(entry);
+      }
     }
-    return [...extras.values()].filter((parts) => !identityConflict(parts)).map((parts) => sameByline(parts, 0));
+    return [...extras.values()].filter((parts) => !identityConflict(parts)).map((parts) => parts.length === 1 ? parts[0] : sameByline(parts, 0));
+  }
+
+  // A name is a position hint within ONE article, never an identity across papers.
+  const bylineKey = (name) => nameKey(cleanText(name).replace(/[,;*†‡✉\s]+$/u, '')).replace(/\.(?=\s|$)/g, '');
+  function groupAuthors(people, keyOf) {
+    const groups = new Map();
+    for (const author of people) {
+      const key = keyOf(author);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(author);
+    }
+    return groups;
+  }
+  const groupByName = (people) => groupAuthors(people, (p) => bylineKey(p.name));
+
+  // A publisher may repeat a whole roster (ABAB) or render a name beside its
+  // own card (AABB). Never reduce a bare homonym pair or conflicting identities.
+  function collapseByline(list) {
+    if (list.length < 2) return list;
+    const groups = groupByName(list);
+    if (groups.size === list.length) return list;
+    const keys = [...groups.keys()];
+    const run = list.findIndex((p) => bylineKey(p.name) !== keys[0]);
+    const pattern = run > 0 && list.length % (keys.length * run) === 0 &&
+      list.every((p, i) => bylineKey(p.name) === keys[Math.floor(i / run) % keys.length]);
+    const copies = new Map();
+    for (const parts of groups.values()) {
+      if (parts.length < 2) continue;
+      // With homonyms, only identical validated IDs can identify repeated slots.
+      const repeated = pattern && unique(parts.flatMap((p) => values(p.emails))).length <= 1 && !identityConflict(parts);
+      const sets = repeated ? [parts] : groupAuthors(parts.filter((p) => validOrcid(p.orcid)), (p) => p.orcid).values();
+      for (const set of sets) {
+        if (set.length < 2 || (!repeated && identityConflict(set))) continue;
+        for (const p of set) copies.set(p, set);
+      }
+    }
+    const out = [], seen = new Set();
+    for (const author of list) {
+      const set = copies.get(author);
+      if (!set) out.push(author);
+      else if (!seen.has(set)) { out.push(sameByline(set, out.length)); seen.add(set); }
+    }
+    return out;
+  }
+
+  function reconcileByline(primary, sources, notes) {
+    const slots = groupByName(primary), evidence = new Map();
+    for (const source of sources) {
+      if (source === primary) continue;
+      for (const [key, group] of groupByName(source)) {
+        const owners = slots.get(key);
+        if (!owners) continue;
+        for (const entry of group) {
+          let owner;
+          if (owners.length === 1 && group.length === 1) owner = owners[0];
+          else if (entry.orcid) {
+            const matches = owners.filter((p) => p.orcid === entry.orcid);
+            if (matches.length === 1) owner = matches[0];
+          }
+          if (!owner || owner === entry) continue;
+          if (!evidence.has(owner)) evidence.set(owner, [owner]);
+          evidence.get(owner).push(entry);
+        }
+      }
+    }
+    return resolveCredits(primary.map((p, i) => {
+      const parts = evidence.get(p);
+      return parts && !identityConflict(parts) ? sameByline(parts, i) : signedAuthor(p, i);
+    }), notes);
   }
 
   function extractByline(jsonLd, items, embedded, emailButtons) {
@@ -1574,34 +1760,17 @@
     const notes = bylineNotes();
     for (const [key, note] of embedded.notes) if (!notes.has(key)) notes.set(key, note);
     const dom = domByline(notes, embedded.owners, emailButtons);
-    const fallback = getMetaValues('dc.creator', 'dcterms.creator', 'author').map((name) => person(name));
-    const lists = [meta, structured, embedded.authors, dom, fallback];
-    let primary = lists.find((list) => list.length) || [];
-    for (const list of [embedded.authors, dom]) {
-      if (list.length > primary.length && primary.every((p) => list.some((q) => nameKey(p.name) === nameKey(q.name)))) primary = list;
+    const roster = (list) => collapseByline(list.filter((p) => p.name && !pendingField.test(p.name)));
+    const sources = [meta, structured, embedded.authors, dom].map(roster);
+    let primary = sources.find((s) => s.length) || [];
+    for (const source of sources) {
+      if (source.length <= primary.length) continue;
+      const names = groupByName(source);
+      if (names.size > groupByName(primary).size && primary.every((p) => names.has(bylineKey(p.name)))) primary = source;
     }
+    if (!primary.length) primary = roster(getMetaValues('dc.creator', 'dcterms.creator', 'author').map((name) => person(name)));
     const cards = bylineExtras(primary, embedded.owners, notes);
-    // Exact name alignment is permitted only within one unambiguous byline.
-    if (!primary.length) primary = cards;
-    const counts = new Map();
-    const extras = new Map();
-    for (const p of primary) counts.set(nameKey(p.name), (counts.get(nameKey(p.name)) || 0) + 1);
-    for (const list of [meta, structured, embedded.authors, dom, cards]) {
-      if (list === primary) continue;
-      const keys = list.map((p) => nameKey(p.name));
-      for (const p of list) {
-        const key = nameKey(p.name);
-        if (keys.indexOf(key) !== keys.lastIndexOf(key)) continue;
-        if (!extras.has(key)) extras.set(key, []);
-        extras.get(key).push(p);
-      }
-    }
-    const authors = primary.map((p, i) => {
-      const key = nameKey(p.name);
-      const sources = [p, ...(extras.get(key) || []).filter((q) => q !== p)];
-      return counts.get(key) !== 1 || identityConflict(sources) ? signedAuthor(p, i) : sameByline(sources, i);
-    });
-    return resolveCredits(authors, notes);
+    return reconcileByline(primary.length ? primary : cards, [...sources, cards], notes);
   }
 
   function isGateLabel(value) {
@@ -1686,31 +1855,21 @@
   }
 
   function mergeByline(row, paper) {
-    const existing = displayAuthors(row).slice();
-    const incoming = displayAuthors(paper);
+    const existing = collapseByline(displayAuthors(row)).slice();
+    const incoming = collapseByline(displayAuthors(paper));
     if (!existing.length) return incoming.map((p, i) => signedAuthor(p, i));
-    const originalCount = existing.length;
-    const order = [];
-    const byKey = new Map();
-    const names = new Map();
-    const repeated = new Set();
-    for (const p of incoming) {
-      const key = nameKey(p.name);
-      if (names.has(key)) repeated.add(key);
-      names.set(key, true);
-    }
-    names.clear();
+    const order = [], byKey = new Map(), names = new Map();
+    const groups = groupByName(incoming);
     existing.forEach((p, i) => {
-      const key = nameKey(p.name);
-      if (names.has(key)) repeated.add(key);
-      names.set(key, i);
+      const key = bylineKey(p.name);
+      names.set(key, names.has(key) ? -1 : i);
       for (const token of identityKeys(p)) byKey.set(token, byKey.has(token) ? -1 : i);
     });
     for (const p of incoming) {
-      const key = nameKey(p.name);
+      const key = bylineKey(p.name);
       const matches = [...new Set(identityKeys(p).filter((id) => byKey.has(id)).map((id) => byKey.get(id)))];
       if (matches.length > 1 || matches.includes(-1)) continue;
-      const index = matches[0] ?? (repeated.has(key) ? undefined : names.get(key));
+      const index = matches[0] ?? (groups.get(key).length === 1 && names.get(key) !== -1 ? names.get(key) : undefined);
       if (index === undefined) {
         if (!names.has(key) || (p.orcid && !existing.some((q) => q.orcid === p.orcid))) order.push(existing.push(p) - 1);
       } else if (!identityConflict([existing[index], p])) {
@@ -1719,7 +1878,7 @@
       }
     }
     // Use the current order only if the publisher still supplies the entire byline.
-    const complete = incoming.length >= originalCount && order.length === incoming.length && new Set(order).size === existing.length;
+    const complete = order.length === incoming.length && new Set(order).size === existing.length;
     if (!complete) return existing.map((p, i) => signedAuthor(p, i));
     // A collapsed view or a source that omits role annotations is not a retraction.
     const contacts = incoming.some((p) => p.isCorrespondingAuthor);
@@ -1734,6 +1893,10 @@
   // Each occurrence starts separate, including identical bare names. Join on
   // stable evidence, rejecting ambiguous bridges and conflicting platform IDs.
   function authorIndex(rows) {
+    return historyQuery(rows, 'authors', () => buildAuthorIndex(rows));
+  }
+
+  function buildAuthorIndex(rows) {
     const byPaper = new Map();
     const buckets = new Map();
     const refs = [];
@@ -2046,6 +2209,7 @@
     if (!changed && records.length === next.length && records.every((record, i) =>
       record === next[i] || (record.key === next[i]?.key && JSON.stringify(record) === JSON.stringify(next[i])))) return;
     dataGeneration++;
+    historyQueries.clear();
     records = next;
     if (currentPaper) {
       const latest = findRecordForPaper(currentPaper);
@@ -2084,6 +2248,7 @@
   function listenForHistory() {
     if (listening) return;
     listening = true;
+    if (!libraryMode) document.addEventListener('click', followAuthorControl, true);
     if (typeof GM_addValueChangeListener === 'function') {
       try {
         GM_addValueChangeListener(STORAGE_KEY, (_key, _old, next, remote) => {
@@ -2118,9 +2283,12 @@
     window.addEventListener('focus', activate);
   }
 
+  const byLatestVisit = (a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt) || a.key.localeCompare(b.key, 'en');
+
   async function saveRecords(change) {
     dataGeneration++;
-    records.sort((a, b) => String(b.lastSeenAt).localeCompare(String(a.lastSeenAt)));
+    historyQueries.clear();
+    records.sort(byLatestVisit);
     if (records.length > MAX_RECORDS) records = records.slice(0, MAX_RECORDS);
     if (typeof GM_setValue === 'function') {
       loadedRevision = '';
@@ -2152,7 +2320,17 @@
     if (enrich && !record) return { record: null, counted: false };
     const original = record && JSON.stringify(record);
     if (removedInDocument.has(key) || removedInDocument.has(paper.link)) return { record: null, counted: false };
-    const previousDay = [visits.days[key], record?.key && visits.days[record.key]]
+    // A late DOI may already exist on another site. Consume only this tab's
+    // provisional URL row; the discovery itself is not an additional visit.
+    const provisional = enrich && paper.doi && record?.key === key && !trackedRecord?.doi &&
+      trackedRecord?.key === `url:${paper.link}` && records.find((item) => item.key === trackedRecord.key);
+    if (provisional) {
+      const combined = mergePaperRecords(record, provisional);
+      records = records.filter((row) => row !== provisional);
+      records[records.indexOf(record)] = combined;
+      record = combined;
+    }
+    const previousDay = [visits.days[key], record?.key && visits.days[record.key], provisional && visits.days[provisional.key]]
       .filter(Boolean)
       .sort()
       .pop() || '';
@@ -2194,7 +2372,7 @@
       }
     }
 
-    if (original !== JSON.stringify(record)) await saveRecords({ edited: [record.key] });
+    if (provisional || original !== JSON.stringify(record)) await saveRecords({ edited: [record.key] });
     seenInDocument.add(record.key);
     const visitDay = counted ? today : previousDay || today;
     if (visits.days[record.key] !== visitDay) {
@@ -2945,7 +3123,7 @@
 
   // Multiset union keeps repeated equal timestamps already present on one device.
   // Legacy visits without a timestamp contribute their maximum known remainder only once.
-  function mergeDavPaper(older, newer) {
+  function mergePaperRecords(older, newer) {
     if (JSON.stringify(older) === JSON.stringify(newer)) return newer;
     const a = visitTimeline(older), b = visitTimeline(newer);
     const unknown = Math.max(0, older.visitCount - a.length, newer.visitCount - b.length);
@@ -2999,12 +3177,12 @@
         }
         const at = source.edits[row.key] || Date.parse(row.lastSeenAt);
         const prior = papers.get(key);
-        if (prior) row = at >= edits[key] ? mergeDavPaper(prior, row) : mergeDavPaper(row, prior);
+        if (prior) row = at >= edits[key] ? mergePaperRecords(prior, row) : mergePaperRecords(row, prior);
         papers.set(key, row);
         edits[key] = Math.max(at, edits[key] || 0);
       }
     }
-    const sorted = [...papers.values()].sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt) || a.key.localeCompare(b.key, 'en'));
+    const sorted = [...papers.values()].sort(byLatestVisit);
     const kept = sorted.slice(0, MAX_RECORDS);
     const versions = Object.fromEntries(kept.map((row) => [row.key, edits[aliases.get(row.key) || row.key]]));
     const markers = Object.fromEntries(Object.keys(deleted).sort().map((key) => [key, deleted[key]]));
@@ -5018,7 +5196,8 @@
 
   function paperNeedsRefresh(paper) {
     const record = findRecordForPaper(paper);
-    if (!record || record.key !== trackedRecord?.key) return false;
+    if (!record || !trackedRecord) return false;
+    if (record.key !== trackedRecord.key) return Boolean(paper.doi && !trackedRecord.doi && trackedRecord.key === `url:${paper.link}`);
     return (!record.doi && paper.doi) || Object.keys(metadataUpdates(record, paper)).length > 0 ||
       JSON.stringify(mergeByline(record, paper)) !== JSON.stringify(displayAuthors(record));
   }
@@ -5055,7 +5234,7 @@
     }
   }
 
-  const emailPanels = `${authorCards}, .popover, .popover-content, .email-popover, .email-address, [data-testid*="email" i], [role="alertdialog"]`;
+  const emailPanels = `${authorCards}, .popover-content, .email-address, [data-testid*="email" i], [role="alertdialog"]`;
 
   function isEmailDisclosure(button) {
     if (!button.matches?.('button') || button.disabled || button.form || button.closest(`${unrelated}, form, a, [hidden], [inert], [aria-disabled="true"], [aria-hidden="true"]`) ||
@@ -5086,14 +5265,30 @@
 
   // A publisher may reuse one portal for all authors. Bind only a new, unambiguous
   // response to our single outstanding button, never an already-open card.
+  function followAuthorControl(event) {
+    if (!event.isTrusted || document.hidden || !currentPaper || !trackedRecord || !routeActive) return;
+    const path = event.composedPath().filter((node) => disclosureOwners.has(node));
+    const button = path.find((node) => node.matches('button, a, [role="button"]')) || path[0];
+    const owner = disclosureOwners.get(button);
+    if (!owner?.key || owner.token !== navigationToken || button.closest('form, a[href^="mailto:"]') ||
+        path.some((node) => disclosureOwners.get(node).key !== owner.key)) return;
+    stopEmail();
+    pendingEmail = { button, owner: owner.key, before: new Set(visibleEmailPanels()), manual: true,
+      token: navigationToken, paper: makeKey(currentPaper), timeout: setTimeout(stopEmail, 3500) };
+    document.addEventListener('pointerdown', stopEmail, true);
+    document.addEventListener('keydown', stopEmail, true);
+    scheduleTrack(100);
+  }
+
   function collectEmail(paper) {
     const request = pendingEmail;
     if (!request) return;
     if (document.hidden || request.token !== navigationToken || request.paper !== makeKey(paper)) return stopEmail();
-    const matches = paper.authorDetails.filter((p) => nameKey(p.name) === request.owner);
+    const matches = paper.authorDetails.filter((p) => bylineKey(p.name) === request.owner);
     if (matches.length !== 1) return stopEmail();
     const [author] = matches;
     const candidates = visibleEmailPanels().filter((panel) => !request.before.has(panel));
+    if (disclosureOwners.get(request.button)?.key !== request.owner) return stopEmail();
     const target = document.getElementById(request.button.getAttribute('aria-controls') || '');
     if (target && !request.before.has(target) && !target.closest('form, [hidden], [aria-hidden="true"]')) candidates.unshift(target);
     const fresh = unique(candidates).filter((p) => !candidates.some((outer) => p !== outer && outer.contains(p)));
@@ -5101,26 +5296,29 @@
       if (panel.closest(unrelated) || panel.querySelector('form, textarea') || panel.querySelectorAll('.author-name, .given-name').length > 1) continue;
       if (conflictingMailOwner(panel, request.button)) continue;
       const label = cardName(panel);
-      if (label && nameKey(label) !== request.owner && !/^(?:e-?mail(?: address)?|邮箱)$/i.test(label)) continue;
-      if (panel !== target && nameKey(label) !== request.owner && (!isScienceDirectArticle() || fresh.length !== 1)) continue;
+      if (label && bylineKey(label) !== request.owner && !/^(?:e-?mail(?: address)?|邮箱|corresponding author|author information)$/i.test(label)) continue;
+      if (panel !== target && bylineKey(label) !== request.owner && (fresh.length !== 1 || !(isScienceDirectArticle() || request.manual && panel.matches(personCards)))) continue;
       const data = contactInfo(panel);
-      const emails = unique([...data.emails, ...inlineEmails(panel)].map(emailOf));
-      if (emails.length !== 1 || identityConflict([author, person(author.name, data)])) continue;
-      author.emails = unique([...author.emails, ...emails]);
+      data.emails = unique([...data.emails, ...inlineEmails(panel)].map(emailOf));
+      data.isCorrespondingAuthor = correspondence.test(textOf(panel));
+      const extra = authorCredit(person(author.name, data), data);
+      if (data.emails.length > 1 || identityConflict([author, extra]) || !(extra.emails.length || extra.orcid || extra.links.length || extra.affiliations.length)) continue;
+      Object.assign(author, sameByline([author, extra], paper.authorDetails.indexOf(author)));
+      if (request.manual) return; // A later mutation may add more fields. Never dismiss a reader's card.
       stopEmail();
       const dismiss = panel.querySelector('button[aria-label="Close" i], button[aria-label="关闭"], button[data-testid="close-button"]');
       if (dismiss && !dismiss.form && !dismiss.closest('form, a') && !dismiss.matches('[href], [formaction], [type="submit"]')) dismiss.click();
       return;
     }
-    if (author.emails.length) stopEmail();
+    if (author.emails.length && !request.manual) stopEmail();
   }
 
   function revealMissingMetadata(paper, buttons, token) {
     if (token !== navigationToken || document.hidden || pendingEmail || revealMetadata(paper, token)) return;
     for (const [button, owner] of buttons) {
       if (!owner || attemptedEmails.has(owner) || !button.isConnected || !isEmailDisclosure(button) || button.getAttribute('aria-expanded') === 'true') continue;
-      const authors = paper.authorDetails.filter((p) => nameKey(p.name) === owner);
-      if (authors.length !== 1 || authors[0].emails.length || displayAuthors(trackedRecord).some((p) => nameKey(p.name) === owner && p.emails?.length)) continue;
+      const authors = paper.authorDetails.filter((p) => bylineKey(p.name) === owner);
+      if (authors.length !== 1 || authors[0].emails.length || displayAuthors(trackedRecord).some((p) => bylineKey(p.name) === owner && p.emails?.length)) continue;
       const style = window.getComputedStyle(button);
       if (style.display === 'none' || style.visibility === 'hidden') continue;
       const before = new Set(visibleEmailPanels());
@@ -5268,6 +5466,7 @@
       attributeFilter: ['content', 'href', 'datetime', 'title', 'aria-label', 'aria-expanded', 'aria-controls', 'hidden', 'disabled',
         'data-email', 'data-email-address', 'data-contact-email', 'data-orcid', 'data-affiliation', 'data-affiliation-ids', 'data-location',
         'data-author-id', 'data-author-name', 'data-author-ref', 'data-profile-url', 'data-author-url', 'data-author-link', 'data-href', 'data-url',
+        'aria-describedby', 'aria-details', 'aria-labelledby', 'aria-hidden', 'data-target', 'data-bs-target', 'data-orcid-id',
         'data-corresponding', 'data-co-first', 'data-equal-contribution', 'data-equal-contrib', 'data-rid'],
     });
     pageObserver = observer;

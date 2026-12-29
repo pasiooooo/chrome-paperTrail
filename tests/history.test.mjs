@@ -283,6 +283,20 @@ test('duplicate publisher address formats collapse to a parent, one region and a
   assert.deepEqual(Array.from(multiple,v=>v.name),['River University','Mountain University']);
 });
 
+test('affiliation groups stay descriptions and exact incomplete duplicates do not erase distinct units', () => {
+  const units = api.authorUnits({affiliations:[
+    'Department of Earth Sciences, Geothermal Energy and Geofluids Group, Zurich, Switzerland',
+    'Department of Earth and Environmental Sciences, University of Minnesota, Minneapolis, MN, USA',
+  ]});
+  assert.deepEqual(Array.from(units,p=>p.name),['Department of Earth Sciences','University of Minnesota']);
+  assert.equal(units[0].description,'Geothermal Energy and Geofluids Group');
+  assert.deepEqual(Array.from(units[0].locations, p => [p.kind, p.name]), [['city','Zurich'], ['country','Switzerland']]);
+  const duplicate = api.authorUnits({affiliations:['University of Minnesota','University of Minnesota, Minneapolis, MN, USA']});
+  assert.equal(duplicate.length,1);
+  const distinct = api.authorUnits({affiliations:['University of Minnesota Hospital','University of Minnesota, Minneapolis, MN, USA']});
+  assert.equal(distinct.length,2);
+});
+
 test('ISO region pairs and country aliases give the same long English display name', () => {
   const codes = api.regionPairs.split(/\s+/); assert.equal(new Set(codes).size,249);
   for (const code of codes) {

@@ -92,7 +92,13 @@ The panel uses a blue `†` for first authors, a green `*` for corresponding aut
 
 Filters and CSV include shared roles. **First & corresponding** requires both roles on the same author for that paper. In an author view, the filter narrows that person's papers and keeps coauthors visible.
 
-On supported article and ScienceDirect chapter pages, Paper Trail reads explicit byline links and contacts. If an email is missing, it tries to reveal it automatically using a recognized in-page email control for that author. It skips links to email apps, send buttons, forms and ambiguous recipients. The publisher may load data when a control opens. Addresses that require sign-in, verification or an unsupported interaction can remain missing.
+## Publisher bylines, authors and affiliations
+
+**Missing details or repeated authors?** Update the existing script and reload the paper. Paper Trail compares the article's citation metadata, structured data and byline. It collapses repeated lists and checks author cards, footnotes and ORCIDs for the current paper. A matching name alone never links two papers. Reloading in the same tab on the same local day preserves the visit count.
+
+On supported articles and ScienceDirect chapters, Paper Trail may expand a recognized in-page email control. If details are still missing, open the publisher's author card yourself. An unambiguous card can add an ORCID, email address, corresponding role or affiliation without another visit. Paper Trail does not follow `mailto:` links, send messages, submit forms or dismiss a card you opened. Masked addresses and anonymous cards shared by several authors stay unassigned.
+
+The same rules cover common Wiley/Atypon, Taylor & Francis, Springer Nature, PMC and ScienceDirect layouts. Publishers can change their markup or require verification, so some details may remain unavailable.
 
 Open an academic profile yourself to add details to a unique match. Scopus, ORCID, Google Scholar, ResearchGate and supported university pages can supply aliases, positions and research interests. The panel shows the matched author when opened on that page. A notification distinguishes a match from a profile update. Hover over an icon beside the name to see the identifier, or click to follow the saved link. ScienceDirect and Scopus links with the same numeric author ID share a single icon. Profile visits do not count as paper opens.
 

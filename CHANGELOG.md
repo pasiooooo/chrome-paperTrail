@@ -1,5 +1,6 @@
 # Changelog
 
+[0.13.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.13.0
 [0.12.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.12.0
 [0.11.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.11.1
 [0.11.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.11.0
@@ -20,6 +21,50 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.13.0] - 2026-12-29
+
+### English
+
+On the [Wiley article](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2021JB023141) that exposed this bug, Paper Trail now shows two authors instead of eight and identifies the first as the corresponding author.
+
+#### Upgrade Notes
+
+Update the existing userscript and reload affected papers. No history reset is needed. Reloading in the same tab on the same local day or opening an author card does not add a visit.
+
+#### Fixed
+
+- Paper Trail reconciles the current article's byline, citation metadata, structured data, footnotes and author cards. The same rules cover common Wiley/Atypon, Taylor & Francis, Springer Nature, PMC and ScienceDirect layouts.
+- A card that appears late or opens manually can supply an ORCID, email address, role or affiliation. Masked addresses, conflicting identifiers and ambiguous shared cards do not justify a match. Paper Trail does not follow email links or submit forms.
+- A flattened copy of an address no longer creates an extra institution. Departments and research groups retain their labels, and different campus locations remain separate.
+- If a late DOI matches a saved paper, its provisional URL record now merges into that paper. The 5,000-paper limit compares visit times across time zones.
+
+#### Validation
+
+- Both ORCIDs on the live Wiley page matched Crossref. An isolated upgrade from the previous release repaired the repeated list and preserved both visits and settings. Other publisher layouts were tested offline.
+- 121 Node tests and 14 offline DOM tests passed. Z3 proved 27 properties of abstract models, not the entire userscript. It found counterexamples for choosing the longest list and treating a timestamp as a unique visit.
+- On a synthetic four-copy page, median extraction after warm-up went from 16.7 to 12.0 ms. With 500 unchanged records, repeated author-index and institution queries took less than 0.01 ms each on cache hits, versus 1.6 and 31.2 ms before. These timings exclude page loading and rendering.
+
+### 简体中文
+
+在复现问题的 [Wiley 论文](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2021JB023141)上，Paper Trail 现在显示 2 位作者，不再重复显示 8 条，并能识别第一位是通讯作者。
+
+#### 升级说明
+
+原位更新脚本，再刷新受影响的论文页，无需清空历史。同一标签页在本地当天刷新，或打开作者卡片补充资料，都不增加访问次数。
+
+#### 修复
+
+- 综合当前论文的署名、引文元数据、结构化数据、脚注和作者卡片核对归属。Wiley/Atypon、Taylor & Francis、Springer Nature、PMC 和 ScienceDirect 的常见布局共用这些规则。
+- 延迟加载或手动打开的卡片可补入 ORCID、邮箱、角色和单位。掩码邮箱、冲突标识和归属不明的共享卡片不作为匹配依据。脚本不会点击邮件链接或提交表单。
+- 同一地址去掉分隔符的副本不再生成额外单位。院系和研究组名称会保留，不同校区的地点仍分开记录。
+- 延迟出现的 DOI 若命中已有论文，会将临时网址记录合入该论文。超过 5,000 篇时，按实际访问时间比较不同时区的记录。
+
+#### 验证
+
+- Wiley 实页的两位作者 ORCID 均与 Crossref 一致。隔离升级模拟修复了旧版重复名单，并保留两次访问和用户偏好。其他出版社布局使用离线样本验证。
+- 121 项 Node 测试和 14 项离线 DOM 测试通过。Z3 证明了抽象模型的 27 项性质，并非整个脚本的形式化证明。另找到两个反例：选最长名单可能重复计人，时间戳相同的访问也可能相互独立。
+- 在包含四份重复署名的合成页面上，预热后提取耗时中位数从 16.7 降至 12.0 毫秒。500 条记录不变时，重复查询作者索引和机构的缓存命中耗时均低于 0.01 毫秒，旧版分别为 1.6 和 31.2 毫秒。测量不含页面加载和渲染。
 
 ## [0.12.0] - 2026-12-29
 
