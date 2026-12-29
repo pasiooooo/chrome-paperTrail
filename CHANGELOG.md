@@ -1,5 +1,6 @@
 # Changelog
 
+[0.14.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.14.0
 [0.13.2]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.13.2
 [0.13.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.13.1
 [0.13.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.13.0
@@ -23,6 +24,28 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.14.0] - 2026-12-29
+
+### English
+
+Choose **Export Excel** for a workbook with separate Papers, Authors, Institutions and Visits sheets. Update the existing userscript and reload the panel or library. No new permissions are needed.
+
+#### Improved
+
+- The four sheets use paper and author numbers to keep namesakes, multiple affiliations and corresponding authors distinct. Headers are frozen and filterable.
+- CSV keeps the original 18 columns and adds numbered author and institution details. JSON preserves the record array with parsed units alongside the original affiliations. All three exports can contain author emails and private URLs; keep them private.
+- All downloads use the local date and 24-hour time, for example `Paper Trail_2026-12-29 1133.xlsx`. Installation identity, history keys and WebDAV filenames are unchanged.
+
+### 简体中文
+
+选择“导出 Excel”，即可得到包含论文、作者、单位和访问记录四张表的工作簿。原位更新脚本并刷新面板或独立论文库即可，无需新增权限。
+
+#### 改进
+
+- 四张工作表通过论文编号和作者序号关联，区分同名作者、多单位和多位通讯作者。表头已冻结，可直接筛选。
+- CSV 保留原 18 列，追加带编号的作者和单位明细。JSON 保留原始记录数组，在单位原文之外增加解析后的信息。三种格式都可能包含作者邮箱和私人网址，请妥善保管。
+- 下载文件统一使用本地日期和 24 小时制时间，例如 `Paper Trail_2026-12-29 1133.xlsx`。脚本安装身份、历史存储键和 WebDAV 文件名保持不变。
 
 ## [0.13.2] - 2026-12-29
 

@@ -19,7 +19,7 @@ function flag(path, reason) {
   process.exitCode = 1;
 }
 for (const path of paths.toString('utf8').split('\0').filter(Boolean)) {
-  if (/(?:^|\/)(?:\.env(?:\..*)?|paper-reading-records.*\.(?:json|csv)|.*\.(?:pem|key|har|log))$/i.test(path)) {
+  if (/(?:^|\/)(?:\.env(?:\..*)?|(?:(?:~\$)?Paper Trail_|paper-reading-records).*\.(?:json|csv|xlsx)|.*\.(?:pem|key|har|log))$/i.test(path)) {
     flag(path, 'local data file');
     continue;
   }

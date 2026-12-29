@@ -7,7 +7,7 @@
 When Paper Trail detects an article, it opens the panel without moving keyboard focus away from the page. Click the blue river icon to toggle it. The gear and the Tampermonkey **Settings** command open the same settings page. Changes are saved immediately. **Back** or `Esc` returns to your previous view.
 
 - **Appearance**: Follow browser (default), Light or Dark. Automatic mode reacts to the browser's `prefers-color-scheme` for web content, which can differ from its toolbar theme.
-- **Language**: Follow browser (default), English or 简体中文. Chinese browser locales select Simplified Chinese, other locales select English. This also translates the menu, including the open command, notifications, confirmation prompts and CSV headings.
+- **Language**: Follow browser (default), English or 简体中文. Chinese browser locales select Simplified Chinese, other locales select English. Menus, prompts, CSV and Excel headings and worksheet names follow this choice.
 - **Open automatically** (on by default): show the panel once per detected paper page. If you close it, switching tabs or a metadata update will not reopen it. Turn this off for manual opening. Tracking and Zotero lookup are independent of this option.
 - **Online school icons**: turn off new icon and registry lookups. Cached results remain available offline.
 - **[Zotero lookup](#zotero-lookup)**: My Library (default), My Library and groups, or Off.
@@ -119,6 +119,17 @@ City, region, country and university names follow **Language**. For example, **N
 
 Local names distinguish campuses such as China University of Mining and Technology (Beijing) and all ten University of California campuses. Compact addresses such as `Crawley WA 6009, Australia` separate the locality, region, postal code and country. `University Park` in a Penn State address remains a place name in both languages. The list is not a worldwide directory.
 
+## Export
+
+The buttons at the bottom of the panel and the library export **all saved papers**, not just the current filter. The filename uses local time, for example `Paper Trail_2026-12-29 1133.xlsx`. Exports run locally, without contacting publishers or Zotero.
+
+- **Export Excel** creates four filterable sheets with frozen headers. **Papers** has one row per paper. **Authors** has one row per byline position, including first, co-first and corresponding credit, ORCID, email, profile links, roles, research topics, contributions and original affiliations. **Institutions** lists each author's parsed units, departments, city, region, country, postal code and known website. **Visits** lists known timestamps in ISO and local time. An older visit count may exceed the number of known times.
+- Use **Paper ID** within this workbook and **Author order** within that paper to join the sheets. The same name may belong to different people. For example, filter both **Authors** and **Institutions** to paper 3, author 2 to find that person's units.
+- **Export CSV** keeps the original 18 columns and appends details. `[2]` identifies the second author and `[2.1]` their first institution. CSV has one row per paper and cannot contain worksheets. The elapsed days field stays blank for unknown durations.
+- **Export JSON** preserves the record array and raw affiliations, adding parsed `authorDetails[].units` even for older address strings. Use JSON for data beyond Excel's row or cell limits. Missing details are not fetched during export.
+
+**Keep exports private.** All three formats can include emails and URLs with private parameters. They do not contain WebDAV credentials or Zotero lookup results.
+
 ## Privacy and storage
 
 - Tampermonkey first matches academic sites, university domains and paper or profile paths, then the script checks the route, citations and structured data. A site outside these URL rules is not scanned, so unusual URLs can be missed. Only top-level pages run the script. There is no telemetry or background profile crawler.
@@ -129,10 +140,10 @@ Local names distinguish campuses such as China University of Mining and Technolo
 - Up to 200 lookup results, including available names and websites, are cached separately from papers: 90 days for a successful icon, one day for a miss and 15 minutes for a temporary failure. Switching off online icons stops new requests without deleting cached results.
 - `GM_getValue` / `GM_setValue` store history, profile details, icon cache and preferences. `GM_addValueChangeListener` synchronizes tabs. `GM_getTab` / `GM_saveTab` keep per-tab visit days. `GM_registerMenuCommand` provides menu actions. With only site-local storage, the fallback omits profiles and cannot share records across sites.
 - The panel uses a closed shadow DOM, not a security boundary. Open it on trusted pages. Restrict site access or disable the script in Tampermonkey and reload affected tabs to stop collection there.
-- The oldest entries by last counted visit drop off beyond 5,000. **Export CSV** includes journal, publisher, known open times (ISO timestamps), article dates and first and corresponding authors. The last column, **Received to accepted (days)**, is blank for unknown durations. **Export JSON** also includes author contacts, profile sources and URLs that may have private query parameters. Keep exports private.
+- The oldest entries by last counted visit drop off beyond 5,000. [Export](#export) first to keep a copy.
 
 ## Update or clear
 
-Export your records and back up the original script first. Older installations are named **Paper Reading Tracker**. Update that entry to **Paper Trail** and reload all open article tabs. If prompted to install a second script, cancel and paste the full updated script into the original entry’s editor instead. Do not delete the old installation first: separate installations do not automatically share storage.
+Export your records and back up the original script first. Update the existing entry to **Paper Trail** and reload all open article tabs. If prompted to install a second script, cancel and paste the full updated script into the original entry’s editor instead. Do not delete the old installation first: separate installations do not automatically share storage.
 
 **Clear history** asks for confirmation and clears paper records and the local icon cache, not your preferences. Clearing also propagates to other devices when WebDAV is enabled. There is no undo or built-in JSON import.

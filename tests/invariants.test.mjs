@@ -221,7 +221,7 @@ test('receipt-to-acceptance and both CSV locales agree with calendar indexes, in
     rows.push(row); cells.push(`"${days ?? ''}"`);
   }
   const csv = open().api.csv;
-  for (const lang of ['en', 'zh']) assert.deepEqual(csv(rows, lang).split('\r\n').slice(1).map(r => r.split(',').at(-1)), cells);
+  for (const lang of ['en', 'zh']) assert.deepEqual(csv(rows, lang).split('\r\n').slice(1).map(r => r.split(',')[17]), cells);
 });
 
 test('sort then group is a stable partition of unpinned papers, independent of storage order', () => {

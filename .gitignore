@@ -1,4 +1,9 @@
 # Local reading history and browser diagnostics
+Paper Trail_*.csv
+Paper Trail_*.json
+Paper Trail_*.xlsx
+~$Paper Trail_*.xlsx
+# Also protect exports from versions before the filename change.
 paper-reading-records*.csv
 paper-reading-records*.json
 *.har

@@ -75,13 +75,13 @@ test('legacy date precision is preserved; malformed visit times do not become in
   assert.deepEqual(Array.from(api.visitTimeline({firstSeenAt:offset,lastSeenAt:'2025-02-01T04:50:00Z'})),['2025-02-01T04:50:00.000Z']);
 });
 
-test('CSV appends the same elapsed days; zero is not confused with unknown', () => {
+test('CSV keeps elapsed days in column 18 before author and affiliation details, including zero and unknown', () => {
   for(const lang of ['en','zh']) {
     const rows=api.csv([{...sample,journal:'A',publisher:'B'}, {...sample,acceptedDate:sample.receivedDate}, {}],lang).split('\r\n');
     const cells=rows.map(row=>row.replace(/^\uFEFF?"|^"|"$/g,'').split('","'));
-    assert.ok(cells.every(row=>row.length===18));
+    assert.ok(cells.every(row=>row.length===42));
     assert.deepEqual(cells[1].slice(9,11),['A','B']);
-    assert.deepEqual(cells.slice(1).map(row=>row.at(-1)),['75','0','']);
+    assert.deepEqual(cells.slice(1).map(row=>row[17]),['75','0','']);
   }
 });
 

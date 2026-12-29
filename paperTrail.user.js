@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.13.2
+// @version      0.14.0
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
@@ -35,6 +35,7 @@
 
   const STORAGE_KEY = 'paper-reading-tracker.records.v1';
   const REVISION_KEY = `${STORAGE_KEY}.revision`;
+  const WIDGET_ID = 'paper-trail-widget';
   const LIBRARY_URL = 'https://github.com/robots.txt#paper-trail-library';
   const DAV_SETUP_URL = `${LIBRARY_URL}/webdav`;
   const libraryMode = globalThis.location?.href === LIBRARY_URL || globalThis.location?.href === DAV_SETUP_URL;
@@ -2490,7 +2491,15 @@
       moveIcon: 'Drag or use arrow keys to move. Home resets the position.',
       resize: 'Resize panel', resizeHint: 'Drag or use arrow keys to resize. Double-click or press Home to reset.',
       preferenceError: 'Could not save the setting.',
-      csv: 'Export CSV', json: 'Export JSON', clear: 'Clear history', delete: 'Delete paper', back: 'All papers',
+      excel: 'Export Excel', csv: 'Export CSV', json: 'Export JSON', clear: 'Clear history', delete: 'Delete paper', back: 'All papers',
+      exporting: 'Exporting…', exportFailed: 'Could not create the workbook. Export JSON instead.',
+      excelLimit: 'Excel size limit reached. Export JSON to keep all details.',
+      sheets: { papers: 'Papers', authors: 'Authors', units: 'Institutions', visits: 'Visits', paperId: 'Paper ID',
+        position: 'Author order', unitNo: 'Institution no.', visitNo: 'Visit no.', instant: 'Opened (ISO)', local: 'Opened (local)',
+        department: 'Department / group', city: 'City', region: 'State / region', code: 'Country code', postal: 'Postal code',
+        original: 'Original affiliations', raw: 'Address as recorded', urls: 'Source URLs', journalUrl: 'Journal URL', publisherUrl: 'Publisher URL',
+        first: 'Is first author', shared: 'Is co-first author', corresponding: 'Is corresponding author',
+        yes: 'Yes', no: 'No' },
       sort: 'Sort by', group: 'Group by', none: 'None', recent: 'Last opened', count: 'Open count',
       processing: 'Time to acceptance', duration: 'Received to accepted', timeline: 'Publication timeline',
       days: (n) => n === 1 ? '1 day' : `${n} days`, earlier: 'Earlier', knownVisits: (n) => n === 1 ? '1 timestamp available' : `${n} timestamps available`,
@@ -2555,7 +2564,15 @@
       panes: { papers: '全部论文', revisited: '多次打开', author: '学者', institution: '单位', location: '地点', journal: '期刊', publisher: '出版社', settings: '设置' },
       searchPapers: '搜索题名、作者、期刊或 DOI', searchIndex: '搜索当前列表', noMatch: '没有匹配的记录，试试其他关键词。',
       preferenceError: '设置保存失败。',
-      csv: '导出 CSV', json: '导出 JSON', clear: '清空记录', delete: '删除论文', back: '全部论文',
+      excel: '导出 Excel', csv: '导出 CSV', json: '导出 JSON', clear: '清空记录', delete: '删除论文', back: '全部论文',
+      exporting: '正在导出…', exportFailed: '无法生成工作簿，请改用 JSON 导出。',
+      excelLimit: '数据超出 Excel 容量限制，请导出 JSON 保留完整信息。',
+      sheets: { papers: '论文', authors: '作者', units: '单位', visits: '访问记录', paperId: '论文编号',
+        position: '作者序号', unitNo: '单位序号', visitNo: '访问序号', instant: '打开时间（ISO）', local: '打开时间（本地）',
+        department: '院系或研究组', city: '城市', region: '省州或地区', code: '国家代码', postal: '邮编',
+        original: '原始单位信息', raw: '原始地址', urls: '来源网址', journalUrl: '期刊网址', publisherUrl: '出版社网址',
+        first: '是否第一作者', shared: '是否共同第一作者', corresponding: '是否通讯作者',
+        yes: '是', no: '否' },
       sort: '排序', group: '分组', none: '不分组', recent: '打开时间', count: '打开次数',
       processing: '收稿到接受', duration: '收稿到接受', timeline: '发表时间线',
       days: (n) => `${n} 天`, earlier: '较早打开', knownVisits: (n) => `仅保存了 ${n} 个时间点`,
@@ -2936,34 +2953,198 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function exportFilename(extension, now = new Date()) {
+    const time = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join('');
+    return `Paper Trail_${getLocalDay(now)} ${time}.${extension}`;
+  }
+
+  // Read only the saved byline and already-known sites. Never fetch a profile,
+  // contact a registry or merge names across papers as a side effect of export.
+  function exportRecords(rows) {
+    const sites = new Map(readCrests().map((entry) => [entry.key, entry.website]));
+    return rows.map((row) => ({ ...row, authorDetails: displayAuthors(row).map((author, i) => ({
+      ...author, isFirstAuthor: Boolean(author.isCoFirstAuthor) || hasRole(author, i, 'first'),
+      isCorrespondingAuthor: hasRole(author, i, 'corresponding'),
+      units: authorUnits(author).map((unit) => {
+        const places = directoryPlaces(unit);
+        const place = (kind) => places.find((p) => p.kind === kind)?.name || '';
+        const countryCode = unitCountry(unit);
+        const bundled = bundledSchools.get(schoolNames(unit.name, countryCode)?.en);
+        return { name: unit.name, department: unit.description, city: place('city'), region: place('region'),
+          country: place('country'), countryCode, postal: unit.postal, raw: unit.raw,
+          website: unit.url || bundled?.website || venueLink(sites.get(unitKey(unit))) };
+      }),
+    })) }));
+  }
+
+  // The original 18 CSV columns keep their positions. Number sparse fields by
+  // byline position, not by name, so a missing value cannot shift another author.
+  function exportTables(rows, flat = false) {
+    const h = text.sheets, c = text.columns;
+    const ref = [h.paperId, c[5]], person = [...ref, h.position, text.author];
+    const authorFields = [h.first, h.shared, h.corresponding, 'ORCID', text.emails,
+      text.aliases, text.links, text.sources, text.roles, text.subjects, text.contribution, h.original];
+    const unitFields = [text.institution, h.department, h.city, h.region, text.country, h.code, h.postal, text.official, h.raw];
+    const extras = [h.urls, h.journalUrl, h.publisherUrl];
+    // The workbook gives visits their own rows, not an unbounded list in one cell.
+    const papers = [flat ? [...c, ...authorFields, ...unitFields, ...extras] : [h.paperId, ...c.slice(0, 11), ...c.slice(12), ...extras]];
+    const authors = [[...person, ...authorFields]];
+    const units = [[...person, 'ORCID', h.unitNo, ...unitFields]];
+    const visits = [[...ref, h.visitNo, h.instant, h.local]];
+    const join = (items) => values(items).map(labelOf).filter(Boolean).join('; ');
+    const flag = (value) => value ? h.yes : h.no;
+    rows.forEach((row, index) => {
+      const id = index + 1, link = row.doi || row.link || '', people = row.authorDetails;
+      const names = (list) => list.map((a) => a.name).join('; ');
+      const summary = [row.title, names(people), row.receivedDate, row.acceptedDate, row.publishedDate, link,
+        row.firstSeenAt, row.lastSeenAt, row.visitCount, row.journal, row.publisher,
+        ...(flat ? [visitTimes(row).join('; ')] : []), row.revisedDate, row.availableOnlineDate, row.versionOfRecordDate,
+        names(people.filter((a) => a.isFirstAuthor)), names(people.filter((a) => a.isCorrespondingAuthor)), processingDays(row)];
+      const details = flat ? Array.from({ length: authorFields.length + unitFields.length }, () => []) : [];
+      const collect = (key, fields, offset) => fields.forEach((v, n) => {
+        if (v) details[offset + n].push(`[${key}] ${v}`);
+      });
+      people.forEach((a, i) => {
+        const pos = i + 1, owner = [id, link, pos, a.name];
+        const fields = [flag(a.isFirstAuthor), flag(a.isCoFirstAuthor), flag(a.isCorrespondingAuthor), a.orcid,
+          join(a.emails), join(a.aliases), join(a.links), join(a.sources), join(a.roles), join(a.subjects), a.contribution,
+          join(a.affiliations) || join(a.units.map((unit) => unit.raw))];
+        if (flat) collect(pos, fields, 0);
+        else authors.push([...owner, ...fields]);
+        a.units.forEach((u, j) => {
+          const address = [u.name, u.department, u.city, u.region, u.country, u.countryCode, u.postal, u.website, u.raw];
+          if (flat) collect(`${pos}.${j + 1}`, address, authorFields.length);
+          else units.push([...owner, a.orcid, j + 1, ...address]);
+        });
+      });
+      papers.push([...(flat ? [] : [id]), ...summary, ...details.map((entries) => entries.join('; ')),
+        join(row.sourceUrls), row.journalUrl, row.publisherUrl]);
+      if (!flat) visitTimeline(row).reverse().forEach((stamp, i) => visits.push([id, link, i + 1, stamp, localIsoTime(stamp)]));
+    });
+    return [
+      { name: h.papers, rows: papers, widths: [14,56,40,16,16,16,36,28,28,12,28,24,16,18,18,28,30,26,42,32,32] },
+      { name: h.authors, rows: authors, widths: [14,36,16,25,16,18,24,24,32,28,42,42,26,32,46,56] },
+      { name: h.units, rows: units, widths: [14,36,16,25,24,18,36,42,22,21,22,16,16,36,60] },
+      { name: h.visits, rows: visits, widths: [14,36,14,29,26] },
+    ];
+  }
+
   function exportCsv() {
-    const header = text.columns;
-    const rows = records.map((record) => [
-      record.title,
-      (record.authors || []).join('; '),
-      record.receivedDate,
-      record.acceptedDate,
-      record.publishedDate,
-      record.doi || record.link,
-      record.firstSeenAt,
-      record.lastSeenAt,
-      record.visitCount,
-      record.journal,
-      record.publisher,
-      visitTimes(record).join('; '),
-      record.revisedDate,
-      record.availableOnlineDate,
-      record.versionOfRecordDate,
-      ...['first', 'corresponding'].map((role) => displayAuthors(record)
-        .filter((author, i) => hasRole(author, i, role)).map((author) => author.name).join('; ')),
-      processingDays(record),
-    ]);
-    const csv = '\uFEFF' + [header, ...rows].map((row) => row.map(csvEscape).join(',')).join('\r\n');
-    downloadFile('paper-reading-records.csv', csv, 'text/csv;charset=utf-8');
+    const [{ rows }] = exportTables(exportRecords(records), true);
+    const csv = '\uFEFF' + rows.map((row) => row.map(csvEscape).join(',')).join('\r\n');
+    downloadFile(exportFilename('csv'), csv, 'text/csv;charset=utf-8');
   }
 
   function exportJson() {
-    downloadFile('paper-reading-records.json', JSON.stringify(records, null, 2), 'application/json;charset=utf-8');
+    downloadFile(exportFilename('json'), JSON.stringify(exportRecords(records), null, 2), 'application/json;charset=utf-8');
+  }
+
+  // Minimal SpreadsheetML: no executable formulas, external relationships or
+  // remote dependencies. Inline strings keep ORCIDs and leading zeroes intact.
+  function excelText(value) {
+    const s = String(value);
+    if (s.length > 32767) throw new RangeError('Excel cell limit');
+    return s.replace(/_x[\da-f]{4}_/gi, (token) => `_x005F_${token.slice(1)}`)
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, '\uFFFD')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\r/g, '&#13;');
+  }
+
+  const sheetNS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const officeRel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  function* worksheetXml({ rows, widths }) {
+    if (rows.length > 1048576) throw new RangeError('Excel row limit');
+    const letters = widths.map((_, i) => String.fromCharCode(65 + i)); // All four schemas fit in A:Z.
+    const range = `A1:${letters.at(-1)}${rows.length}`;
+    const cols = widths.map((width, i) => `<col min="${i+1}" max="${i+1}" width="${width}" customWidth="1"/>`).join('');
+    yield `<worksheet xmlns="${sheetNS}"><dimension ref="${range}"/>` +
+      '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+      `<cols>${cols}</cols><sheetData>`;
+    let chunk = '';
+    for (let i = 0; i < rows.length; i++) {
+      const number = i + 1;
+      chunk += `<row r="${number}"${i ? '' : ' ht="32" customHeight="1"'}>`;
+      rows[i].forEach((value, j) => {
+        if (value == null || value === '') return;
+        const ref = letters[j] + number;
+        chunk += Number.isFinite(value) ? `<c r="${ref}"><v>${value}</v></c>` :
+          `<c r="${ref}" s="${i ? 2 : 1}" t="inlineStr"><is><t xml:space="preserve">${excelText(value)}</t></is></c>`;
+      });
+      chunk += '</row>';
+      if (chunk.length >= 131072) { yield chunk; chunk = ''; }
+    }
+    yield `${chunk}</sheetData><autoFilter ref="${range}"/></worksheet>`;
+  }
+
+  // ZIP32 with fixed ASCII paths. Encode in chunks and compress one part at a
+  // time; browsers lacking raw DEFLATE can still open the uncompressed archive.
+  async function workbookZip(files) {
+    const encode = new TextEncoder();
+    const u16 = (n) => [n & 255, (n >>> 8) & 255];
+    const u32 = (n) => [...u16(n), ...u16(n >>> 16)];
+    const table = Uint32Array.from({ length: 256 }, (_, n) => {
+      for (let i = 0; i < 8; i++) n = (n >>> 1) ^ (n & 1 ? 0xedb88320 : 0);
+      return n;
+    });
+    const body = [], directory = [];
+    let offset = 0;
+    for (const [path, parts] of files) {
+      const name = encode.encode(path), chunks = [];
+      let crc = -1;
+      for (const part of parts) {
+        const bytes = encode.encode(part);
+        for (let i = 0; i < bytes.length; i++) crc = table[(crc ^ bytes[i]) & 255] ^ (crc >>> 8);
+        chunks.push(bytes);
+      }
+      const raw = new Blob(chunks);
+      let compression;
+      if (raw.size > 1024 && typeof CompressionStream === 'function') {
+        try { compression = new CompressionStream('deflate-raw'); } catch { /* store without compression */ }
+      }
+      const data = compression ? await new Response(raw.stream().pipeThrough(compression)).blob() : raw;
+      const common = [...u16(20), ...u16(0), ...u16(compression ? 8 : 0), ...u16(0), ...u16(33),
+        ...u32(~crc), ...u32(data.size), ...u32(raw.size), ...u16(name.length), ...u16(0)];
+      const local = new Uint8Array([80,75,3,4, ...common, ...name]);
+      directory.push(new Uint8Array([80,75,1,2, ...u16(20), ...common, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(offset), ...name]));
+      body.push(local, data);
+      offset += local.length + data.size;
+      if (raw.size >= 0xffffffff || offset >= 0xffffffff) throw new RangeError('ZIP32 limit');
+    }
+    const size = directory.reduce((total, entry) => total + entry.length, 0);
+    const end = new Uint8Array([80,75,5,6, ...u32(0), ...u16(files.length), ...u16(files.length), ...u32(size), ...u32(offset), ...u16(0)]);
+    return new Blob([...body, ...directory, end]);
+  }
+
+  function excelWorkbook(sheets) {
+    const rels = (items) => '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      items.map(([kind, target], i) => `<Relationship Id="rId${i+1}" Type="${officeRel}/${kind}" Target="${target}"/>`).join('') + '</Relationships>';
+    const form = (path, kind) => `<Override PartName="/xl/${path}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.${kind}+xml"/>`;
+    const paths = sheets.map((_, i) => `worksheets/sheet${i+1}.xml`);
+    const types = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+      form('workbook.xml', 'sheet.main') + form('styles.xml', 'styles') + paths.map((path) => form(path, 'worksheet')).join('') + '</Types>';
+    const book = `<workbook xmlns="${sheetNS}" xmlns:r="${officeRel}"><bookViews><workbookView/></bookViews><sheets>` +
+      sheets.map((sheet, i) => `<sheet name="${excelText(sheet.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('') + '</sheets></workbook>';
+    const styles = `<styleSheet xmlns="${sheetNS}">
+      <fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Arial"/></font></fonts>
+      <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>
+        <fill><patternFill patternType="solid"><fgColor rgb="FF164D82"/><bgColor indexed="64"/></patternFill></fill></fills>
+      <borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+      <cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+        <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+        <xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs>
+      <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+    return workbookZip([
+      ['[Content_Types].xml', [types]], ['_rels/.rels', [rels([['officeDocument', 'xl/workbook.xml']])]],
+      ['xl/workbook.xml', [book]], ['xl/_rels/workbook.xml.rels', [rels([...paths.map((path) => ['worksheet', path]), ['styles', 'styles.xml']])]],
+      ['xl/styles.xml', [styles]], ...sheets.map((sheet, i) => [`xl/${paths[i]}`, worksheetXml(sheet)]),
+    ]);
+  }
+
+  async function exportExcel() {
+    const filename = exportFilename('xlsx');
+    const tables = exportTables(exportRecords(records));
+    const workbook = await excelWorkbook(tables);
+    downloadFile(filename, workbook, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   }
 
   function isoDate(value) {
@@ -3750,7 +3931,7 @@
     if (widget || !document.body) return widget;
 
     const host = document.createElement('div');
-    host.id = 'paper-reading-tracker-widget';
+    host.id = WIDGET_ID;
     if (libraryMode) host.dataset.library = 'true';
     const shadow = host.attachShadow({ mode: 'closed' });
     shadow.innerHTML = `
@@ -3990,6 +4171,8 @@
           :host(:not([data-library])) .header { flex-wrap: nowrap; }
           .actions button, select { padding-inline: 5px; }
           .actions button { font-size: 12px; }
+          .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .actions [data-action="clear"] { margin-left: 0; }
           .record.current-paper { padding: 12px; }
           .list { padding-inline: 12px; }
         }
@@ -4152,6 +4335,7 @@
         </div>
         <div class="list"></div>
         <div class="actions">
+          <button type="button" data-action="excel" data-label="excel"></button>
           <button data-action="csv" data-label="csv"></button>
           <button data-action="json" data-label="json"></button>
           <button data-action="clear" data-label="clear"></button>
@@ -5246,6 +5430,14 @@
       else if (libraryMode && trail.length) goBack();
       else if (!libraryMode) showPanel(false);
     });
+    const excel = shadow.querySelector('[data-action="excel"]');
+    excel.addEventListener('click', async () => {
+      excel.disabled = true;
+      excel.textContent = text.exporting;
+      try { await exportExcel(); }
+      catch (error) { widget.showToast(error instanceof RangeError ? text.excelLimit : text.exportFailed); }
+      finally { excel.disabled = false; excel.textContent = text.excel; }
+    });
     shadow.querySelector('[data-action="csv"]').addEventListener('click', exportCsv);
     shadow.querySelector('[data-action="json"]').addEventListener('click', exportJson);
     shadow.querySelector('[data-action="clear"]').addEventListener('click', async () => {
@@ -5336,7 +5528,7 @@
     const sd = isScienceDirectArticle();
     const needByline = sd && !paper.authors?.length;
     if (!missingDates && !needByline) return;
-    const excluded = `${unrelated}, form, a, [href], [hidden], [inert], [aria-hidden="true"], [aria-disabled="true"], [role="dialog"], .abstract, #abstracts, .related, .recommendations, #paper-reading-tracker-widget`;
+    const excluded = `${unrelated}, form, a, [href], [hidden], [inert], [aria-hidden="true"], [aria-disabled="true"], [role="dialog"], .abstract, #abstracts, .related, .recommendations, #${WIDGET_ID}`;
     const banner = `#banner, .Banner, .article-header, .chapter-header, .author-group-container, ${scienceDirectAuthorGroup}`;
     for (const button of document.querySelectorAll?.(disclosure) || []) {
       if (button.disabled || button.form || button.closest(excluded) || button.matches('[type="submit"], [type="reset"], [formaction], [aria-haspopup], [data-href], [data-url]')) continue;
@@ -5598,7 +5790,7 @@
   }
 
   function hostContainsWidget(node) {
-    return Boolean(widget && node instanceof Node && node.closest?.('#paper-reading-tracker-widget'));
+    return Boolean(widget && node instanceof Node && node.closest?.(`#${WIDGET_ID}`));
   }
 
   const publisherHost = /(?:^|\.)(?:sciencedirect\.com|scopus\.com|springer\.com|wiley\.com|nature\.com|tandfonline\.com|sagepub\.com|ieee\.org|acm\.org|acs\.org|rsc\.org|iop\.org|aip\.org|aps\.org|ascelibrary\.org|onepetro\.org|geoscienceworld\.org|oup\.com|cambridge\.org|jstor\.org|science\.org|cell\.com|pnas\.org|mdpi\.com|frontiersin\.org|plos\.org|nih\.gov|arxiv\.org|biorxiv\.org|medrxiv\.org|ssrn\.com|openreview\.net|researchgate\.net|semanticscholar\.org|webofscience\.com|cnki\.net|wanfangdata\.com\.cn|cqvip\.com|chinaxiv\.org|sciengine\.com|sciopen\.com)$/i;
