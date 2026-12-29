@@ -158,3 +158,24 @@ test('upgrading a names-only roster never appends verified homonyms as extra pos
     assert.deepEqual(api.mergeByline({authorDetails: repaired}, current), repaired);
   }
 });
+
+test('company suffixes and university names cannot become a campus or locality on their own', () => {
+  const rows = [
+    ['Test Plant, Example Power Co., Ltd., Sampletown, China', 'Example Power Co., Ltd.', 'Sampletown'],
+    ['Faculty of Engineering, Universitas Contoh, Jl. Demo 5, District, Kota Contoh 12345, Indonesia', 'Universitas Contoh', 'Kota Contoh'],
+    ['Example Field Laboratory, Ministry of Science, Example City, China', 'Ministry of Science', 'Example City'],
+  ];
+  for (const [raw, name, city] of rows) {
+    const [unit] = api.authorUnits({ affiliations:[raw] });
+    assert.equal(unit.name, name); assert.equal(unit.raw, raw); assert.equal(unit.locations[0].name, city);
+  }
+});
+
+test('verified bilingual aliases repair only the complete bare alternating list, not a partial or identified roster', () => {
+  const incoming = ['李明','王宁'].map((name,i)=>api.person(name,{aliases:[names[i]]}));
+  const old = incoming.flatMap(p=>[api.person(p.name),api.person(p.aliases[0])]);
+  const merge = authorDetails => api.mergeByline({authorDetails},{authorDetails:incoming});
+  assert.deepEqual(roster(merge(old)),roster(incoming));
+  assert.equal(merge(old.slice(0,3)).length,3);
+  assert.equal(merge(old.map((p,i)=>i===1?author(p.name,0):p)).length,4);
+});

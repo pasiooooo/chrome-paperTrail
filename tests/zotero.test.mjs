@@ -7,6 +7,7 @@ const source = readFileSync(new URL('../paperTrail.user.js', import.meta.url), '
 const hook = new Script(source.replace('init().catch(() => {});', `
   return {
     zoteroTarget, zoteroMatch: (...args) => zoteroMatch(...args).href, refreshZotero, resetZotero,
+    testConnection: () => testZoteroConnection(),
     connection: () => zoteroConnection(zoteroScope()),
     current(paper) { currentPaper = paper; trackedRecord = paper; },
     get result() { return zoteroCheck; },
@@ -219,4 +220,40 @@ test('a normal paper lookup proves connectivity even on a miss or incomplete sea
     assert.equal(api.result.status, status); assert.equal(api.connection(), 'connected');
     assert.equal(Boolean(api.result.href), status==='matched'); assert.equal(requests.length, 1);
   }
+});
+
+test('GM JSON and text response shapes must agree for both itemTypes and item lookups', async () => {
+  for (const make of [rows=>({response:rows}),rows=>({response:JSON.stringify(rows)}),
+    rows=>({response:null,responseText:JSON.stringify(rows)}),rows=>({responseText:JSON.stringify(rows)})]) {
+    for (const library of [true,false]) {
+      const {api,requests}=session('personal',library?libraryUrl:paper.link);
+      const pending=api.refreshZotero(true,true);
+      const rows=library?types:[item('TEST2345',{DOI:paper.doi})];
+      requests[0].options.onload({status:200,finalUrl:requests[0].options.url,...make(rows)});
+      await pending;assert.equal(api.connection(),'connected');assert.equal(api.result.status,library?'connected':'matched');
+      assert.equal(Boolean(api.result.href),!library);
+    }
+  }
+  for (const extra of [{response:'<html>'},{responseText:'{}'},{response:'null'},{response:'[]',finalUrl:'http://127.0.0.1:23119/api/other'},
+    {response:types,finalUrl:'https://example.org/api/itemTypes'},{response:'not json',responseText:JSON.stringify(types)}]) {
+    const {api,requests}=session('personal',libraryUrl);const pending=api.refreshZotero(true,true);
+    requests[0].options.onload({status:200,...extra});await pending;assert.equal(api.connection(),'unavailable');
+  }
+});
+
+test('a manual metadata-only test never replaces or races a paper result', async()=>{
+  const {api,requests,reply,document}=session();
+  const lookup=api.refreshZotero();api.testConnection();assert.equal(requests.length,1);
+  reply(0,[item('TEST2345',{DOI:paper.doi})]);await lookup;const original=api.result.href;
+  for (const state of ['connected','denied','unavailable']) {
+    const check=api.testConnection();assert.equal(api.testConnection(),check);
+    assert.equal(requests.at(-1).url.pathname,'/api/itemTypes');assert.equal(api.result.href,original);
+    if (state==='unavailable') requests.at(-1).options.ontimeout();
+    else reply(requests.length-1,JSON.stringify(types),{status:state==='denied'?403:200});
+    await check;assert.equal(api.connection(),state);assert.equal(api.result.href,original);assert.equal(api.result.status,'matched');
+  }
+  document.hidden=true;await api.testConnection();assert.equal(requests.length,4);document.hidden=false;
+  const stale=api.testConnection();api.current({...paper,key:'other',doi:'10.5555/other'});
+  const next=api.refreshZotero();assert.ok(requests[4].aborted);reply(4,types);reply(5,[],{status:403});
+  await Promise.all([stale,next]);assert.equal(api.connection(),'denied');assert.equal(api.result.href,'');
 });

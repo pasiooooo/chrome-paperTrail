@@ -29,7 +29,7 @@ function page(t, url, locale, scope = 'personal') {
     if (libraryMode) routeActive = false;
     else currentPaper = trackedRecord = { key: 'doi:10.5555/demo', doi: '10.5555/demo' };
     createWidget().openLibrary();
-    return { get pending() { return zoteroCheck?.pending; } };
+    return { get pending() { return zoteroCheck?.probe?.pending || zoteroCheck?.pending; } };
   `));
   const q = selector => root.querySelector(selector);
   const choose = (id, value) => {
@@ -93,4 +93,19 @@ test('article: an exact match alone shows the red Z; no match is still connected
   assert.equal(q('.zotero-link'), null);
   assert.match(q('#zotero-help').textContent, /Tampermonkey/);
   assert.equal(requests.length, 3);
+});
+
+test('on an article, test connection does not repeat the search or discard the last exact link', async t=>{
+  const {q,requests,choose,reply}=page(t,'https://journal.example/article/demo','en','off');
+  q('.zotero-indicator').click();choose('zotero','personal');
+  await reply(JSON.stringify([{key:'ITEM2345',data:{itemType:'journalArticle',DOI:'10.5555/demo'}}]));
+  const probe=q('.zotero-test');assert.ok(!probe.hidden);assert.equal(probe.textContent,'Test connection');
+  for(const status of [403,200]) {
+    probe.click();assert.equal(requests.at(-1).url,'http://127.0.0.1:23119/api/itemTypes');
+    assert.ok(probe.disabled);await reply(JSON.stringify(types),status);
+    assert.equal(q('.zotero-indicator').dataset.state,status===200?'connected':'denied');
+    assert.match(q('#zotero-help').textContent,status===200?/saved in Zotero/:/Miscellaneous/);
+    assert.equal(q('.zotero-link').href,'zotero://select/library/items/ITEM2345');
+  }
+  assert.equal(requests.length,3);choose('zotero','off');assert.ok(probe.hidden);assert.equal(q('.zotero-link'),null);
 });

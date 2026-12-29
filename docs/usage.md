@@ -53,8 +53,8 @@ Tampermonkey’s [Script Sync](https://www.tampermonkey.net/faq.php?locale=en&q=
 
 ## Zotero lookup
 
-1. Run Zotero Desktop on this computer. In Zotero, enable **Allow other applications on this computer to communicate with Zotero** (local API) under **Settings → Advanced**. If Tampermonkey prompts during an update, allow `127.0.0.1` for this feature and reload the paper tab.
-2. Look at the Zotero status at the top of the panel or library. **Zotero connected** means the local API responded, not that the paper is saved. Click the status to see the last check time and retry. In the library, **Test connection** reads only Zotero's built-in item types, even when groups are selected.
+1. Run Zotero Desktop on this computer. In **Settings → Advanced → Miscellaneous**, check **Allow other applications on this computer to communicate with Zotero** (local API). If it is already enabled, leave it on. If Tampermonkey asks, allow `127.0.0.1` for this feature and reload the paper tab.
+2. Click the Zotero status at the top of the panel or library. **Test connection** reads only Zotero's built-in item types, even on a paper page with groups selected. It does not search the library or replace the last paper match. **Zotero connected** means the API responded, not that the paper is saved.
 3. On an article, only a red **Z** beside the blue river icon or the pinned title means Zotero returned a match. Click it to select that item. Chrome may ask you to allow opening `zotero://` links. Zotero must be installed as the handler.
 4. After saving a paper in Zotero, return to the article. To bypass the short cache, choose **Gear → Zotero lookup → Check now**. Choose **My Library and groups** to search groups after the personal library, or **Off** to stop both connection checks and lookups and remove the links.
 
@@ -94,6 +94,8 @@ The panel uses a blue `†` for first authors, a green `*` for corresponding aut
 Filters and CSV include shared roles. **First & corresponding** requires both roles on the same author for that paper. In an author view, the filter narrows that person's papers and keeps coauthors visible.
 
 ## Publisher bylines, authors and affiliations
+
+The [publisher test matrix](publisher-matrix.md) lists the sample DOIs, public fields and blocked sites. A bilingual page uses one author list. Paper Trail follows numbered addresses within that language block, preserving separate department labels even when the institution view groups them under one school. A shared address, a plain email or an unexplained star does not establish correspondence.
 
 **Missing details or repeated authors?** Update the existing script and reload the paper. Paper Trail compares the article's citation metadata, structured data and byline. It collapses repeated lists and checks author cards, footnotes and ORCIDs for the current paper. A matching name alone never links two papers. Reloading in the same tab on the same local day preserves the visit count.
 

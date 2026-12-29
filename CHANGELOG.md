@@ -1,5 +1,6 @@
 # Changelog
 
+[0.15.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.15.0
 [0.14.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.14.0
 [0.13.2]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.13.2
 [0.13.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.13.1
@@ -24,6 +25,50 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.15.0] - 2026-12-29
+
+### English
+
+**Paper Trail now separates author contacts, affiliations and publication dates more accurately across journal sites.** Update the existing userscript and reload article tabs. The new page rule covers the Chinese Journal of Geophysics HTML archive under `html.rhhz.net/dqwlxb/`. No storage migration is required.
+
+#### Improved
+
+- Bilingual journal pages use a single byline and follow numbered affiliations, including separate departments at the same campus. Printed author order, correspondence and personal email are checked separately.
+- ScienceDirect uses an unambiguous shared address within an author group and keeps CRediT roles on the paper. Copernicus author dialogs and Annual Reviews notes distinguish correspondence from equal contributions.
+- Test the local Zotero connection from a paper without repeating the search or changing the last match. JSON text replies are accepted as well as parsed arrays.
+- Both README demos now show the panel in light mode. Your appearance preference is unchanged.
+
+#### Fixed
+
+- Wiley author cards now use personal account links instead of giving every correspondent the entire contact list. Oxford Academic and GeoScienceWorld flyouts must match the printed name and any linked panel ID. Author credits stay with the paper, and a duplicated address no longer adds a second institution.
+- Linked equal-contribution notes in Science articles can identify joint first authors. Publication history distinguishes online dates from print or issue dates, including on PNAS and society journal pages. On Wiley, an accepted manuscript can appear online before the version of record; a contact-only envelope no longer implies corresponding authorship.
+- Article titles no longer display inline formatting tags. Labeled submission and revision dates are read from collapsed headers. When metadata contains only a year or month, an unambiguous article header can supply the full publication date without adding a visit. Shared contact addresses are not assigned to everyone at an institution.
+
+#### Validation
+
+- The [publisher matrix](https://github.com/pasiooooo/chrome-paperTrail/blob/v0.15.0/docs/publisher-matrix.md) covers 52 article or abstract pages from 26 journals. Three SpringerLink journals returned HTTP 503; five Nature Portfolio journals were deferred.
+
+### 简体中文
+
+**Paper Trail 改进了多种期刊页面上的作者联系方式、单位归属和发表日期识别。** 请原位更新脚本并刷新论文标签页。新增的匹配规则覆盖 `html.rhhz.net/dqwlxb/` 下的《地球物理学报》旧版 HTML 正文，无需迁移存储。
+
+#### 改进
+
+- 双语期刊只取一份署名，按编号关联单位，保留同一校区内的不同院系。作者顺序、通讯身份和个人邮箱分别核对。
+- ScienceDirect 识别同一作者组内明确共用的单位，并按论文保留 CRediT 贡献。Copernicus 作者弹窗和 Annual Reviews 脚注可区分通讯作者与同等贡献。
+- 论文页可单独测试 Zotero 连接，不重复检索，也不改变上次匹配。兼容 JSON 文本与已解析的数组响应。
+- 中英文首页演示图均改为浅色模式，不改变你的外观偏好。
+
+#### 修复
+
+- Wiley 作者卡按个人联系入口归属邮箱，不再把整份通讯名单分给每位通讯作者。Oxford Academic 和 GeoScienceWorld 的弹窗需与署名及已标明的目标 ID 一致。贡献保留在当前论文，重复地址不再新增机构。
+- Science 文章可按关联的同等贡献脚注识别共同一作。PNAS 和学会期刊等页面分别读取上线日期与印刷或卷期日期。Wiley 的录用稿首次上线与正式版本上线分开记录；仅用于打开作者卡的信封图标不再单独认作通讯标记。
+- 标题不再显示行内排版标签。折叠页头中的收稿和修回日期按标签读取。元数据只有年份或年月时，可按一致且唯一的文章页头日期补全到日，不新增访问。单位共用的联系邮箱不会分配给全体作者。
+
+#### 验证
+
+- [期刊复测矩阵](https://github.com/pasiooooo/chrome-paperTrail/blob/v0.15.0/docs/publisher-matrix.md)覆盖 26 本期刊的 52 篇正文或摘要页。另有 3 本 SpringerLink 期刊返回 HTTP 503，5 本 Nature Portfolio 期刊暂缓。
 
 ## [0.14.0] - 2026-12-29
 

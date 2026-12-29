@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.14.0
+// @version      0.15.0
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
@@ -14,6 +14,7 @@
 // @include      /^https?:\/\/(?:scholar\.google\.[a-z.]+|(?:[\w-]+\.)*(?:journals?|research|academic|repository|scholars?|papers?|faculty|publications?)\.[\w.-]+)\/.*$/
 // @include      /^https?:\/\/[^/?#]+\/(?:[^?#]*\/)?(?:10\.\d{4,9}\/|(?:doi|articles?|papers?|abstract|chapters?|preprints?|publications?|researchers?|faculty|staff|people|profiles?|teachers?|person|handle|eprints?|record|thesis|theses|journals?|abs|fulltext|manuscript|document|CN|EN)(?:\/|\.|\?|$)).*$/
 // @include      /^https?:\/\/[^/?#]+\/[^#]*[?&](?:doi|DOI|article_id|articleId|paperId|pmid)=.+$/
+// @include      /^https?:\/\/html\.rhhz\.net\/dqwlxb\/[^/?#]+\.html?(?:[?#].*)?$/
 // @include      https://github.com/robots.txt*
 // @exclude      /^https?:\/\/(?:[\w-]+\.)*(?:(?:x|twitter|facebook|instagram|linkedin|reddit|youtube|tiktok)\.com|threads\.net|bsky\.app)\/.*$/
 // @run-at       document-idle
@@ -199,7 +200,7 @@
   }
 
   const venueNodes = {
-    journal: '.publication-title a[href], a.publication-title, .journal-title a[href], a.journal-title, .journal-name a[href], a.journal-name, [itemprop="isPartOf"] a[href], a[itemprop="isPartOf"], .publication-brand a[href*="/journal/"]',
+    journal: '.publication-title a[href], a.publication-title, .journal-title a[href], a.journal-title, .journal-name a[href], a.journal-name, a.item-meta-data__journal-title-link[href], [itemprop="isPartOf"] a[href], a[itemprop="isPartOf"], .publication-brand a[href*="/journal/"]',
     publisher: '[itemprop="publisher"] a[href], a[itemprop="publisher"], .publisher-name a[href], a.publisher-name, a.publisher-link, .publisher a[href], a[rel~="publisher"]',
   };
   const venueKey = (label) => cleanText(label).normalize('NFKC').toLowerCase();
@@ -254,6 +255,11 @@
         getFirstMeta('citation_conference_title', 'citation_book_title', 'dc.source'),
       publisher: getFirstMeta('citation_publisher', 'prism.publisher', 'dc.publisher', 'dcterms.publisher') || labelOf(publisher),
     };
+    // Bilingual archive headers use dc.publisher for the two journal names.
+    if (!info.journal && /学报$/.test(info.publisher) && document.querySelector('.article .author_name_list')) {
+      info.journal = info.publisher;
+      info.publisher = '';
+    }
     for (const [field, node] of Object.entries({ journal, publisher })) {
       const links = Array.from(document.querySelectorAll(venueNodes[field])).filter((a) => !a.closest(unrelated));
       const label = (a) => textOf(a) || cleanText(a.getAttribute('aria-label') || a.querySelector('img')?.alt);
@@ -306,10 +312,10 @@
   const dateLabels = {
     revisedDate: /received in revised form|revision received|revised(?: manuscript received)?|修回(?:日期)?|修订(?:日期)?/i,
     receivedDate: /received|submitted|收稿(?:日期)?|投稿(?:日期)?/i,
-    acceptedDate: /accepted|接收(?:日期)?|接受(?:日期)?|录用(?:日期)?/i,
-    availableOnlineDate: /available online|(?:first )?published online|online publication|online first|网络首发|在线发表|在线出版/i,
+    acceptedDate: /accepted(?! manuscript online)|接收(?:日期)?|接受(?:日期)?|录用(?:日期)?/i,
+    availableOnlineDate: /accepted manuscript online|available online|(?:first )?published online|first posted online|online publication|online first|first online|网络首发|网络出版(?:日期)?|在线发表|在线出版/i,
     versionOfRecordDate: /version of record(?: online)?|正式版本|正式出版/i,
-    publishedDate: /first published|published|publication date|出版日期|发表日期/i,
+    publishedDate: /first published|published(?: in (?:issue|print))?|publication date|出版日期|刊出日期|发表日期/i,
   };
   const dateFields = Object.keys(dateLabels);
   const historyLabel = new RegExp(`(?:^|[^a-z])(${Object.values(dateLabels).map((r) => r.source).join('|')})(?:\\s+date)?\\s*(?:on\\s*)?[:：,;–—-]?\\s*(${DATE_PATTERN.source}|\\d{4}年\\s*\\d{1,2}月\\s*\\d{1,2}日?)`, 'gi');
@@ -326,9 +332,9 @@
     return result;
   }
 
-  const historyNodes = '[class*="history" i], [id*="history" i], .Dates, .dates, .article-dates, .article-info, [data-testid*="date" i]';
+  const historyNodes = '[class*="history" i], [id*="history" i], .core-history > div, .Dates, .dates, .article-dates, .article-info, [data-testid*="date" i], #divPanel .code-style > li > span, .article_meta_other .receivedate';
 
-  const historyHint = /received|revised|accepted|submitted|published|publication date|available online|version of record|收稿|修回|修订|投稿|录用|接收|接受|出版|发表|网络首发|正式版本/i;
+  const historyHint = /received|revised|accepted|submitted|published|publication date|available online|first (?:posted )?online|version of record|收稿|修回|修订|投稿|录用|接收|接受|出版|刊出|发表|网络首发|正式版本/i;
 
   function collectHistory(result, dates) {
     for (const [key, date] of Object.entries(dates)) {
@@ -339,7 +345,9 @@
   function pageHistory() {
     const result = {};
     for (const node of document.querySelectorAll(historyNodes)) {
-      if (!node.closest?.(unrelated) && node.textContent.length <= 3000) collectHistory(result, historyDates(node.textContent));
+      if (node.closest?.(unrelated) || node.textContent.length > 3000) continue;
+      const line = node.textContent.replace(/(\d{4}-\d{1,2}-\d{1,2})\s*收修定稿/g, '修回日期: $1');
+      collectHistory(result, historyDates(line));
     }
     if (milestoneFields.every((field) => result[field])) return result;
     // Only inspect the parents of possible labels, not textContent on every ancestor.
@@ -350,6 +358,8 @@
         if (text.length > 600 || !historyHint.test(text.data)) continue;
         const parent = text.parentElement;
         if (!parent || parent.matches('script, style, noscript, textarea, code')) continue;
+        // Some advance-publication notices are bare text inside a long header.
+        if (/first posted online/i.test(text.data) && !parent.closest(unrelated)) collectHistory(result, historyDates(text.data));
         candidates.add(parent);
         if (parent.parentElement?.childElementCount <= 15) candidates.add(parent.parentElement);
       }
@@ -468,7 +478,7 @@
 
   // Keep the original affiliation string for exports and old histories. Only
   // separate address components when the source marks them or supplies a clear suffix.
-  const unitPattern = /\b(?:university|universit[éeä]t?|institute|college|hospital|school|academy|department|faculty|division|labs?|laborator(?:y|ies)|centre|center|research|foundation|company|inc|ltd)\b|大学|学院|研究[所院]|实验室|医院|中心|公司/i;
+  const unitPattern = /\b(?:university|universit[éeä]t?|institute|college|hospital|school|academy|department|faculty|division|labs?|laborator(?:y|ies)|centre|center|research|foundation|company|inc|ltd|ministry of)\b|大学|学院|研究[所院]|实验室|医院|中心|公司/i;
   const placeNodes = '[itemprop="addressLocality"], [itemprop="addressRegion"], [itemprop="addressCountry"], .city, .country, .region, .state, [data-location]';
 
   // ISO 3166-1 alpha-2 + alpha-3 pairs. Display names come from the browser's
@@ -517,7 +527,7 @@
     return /[,，]/.test(first) || !/[,，]/.test(rest) ? first : singleAddress(rest);
   }
 
-  const university = /\b(?:university|universit[éeä]t?|universidad|universidade|universiteit|polytechnic|academy of sciences|institute of technology)\b|\buniversit[àé](?!\p{L})|大学|科学院/iu;
+  const university = /\b(?:university|universit[éeä]t?|universitas|universidad|universidade|universiteit|polytechnic|academy of sciences|institute of technology)\b|\buniversit[àé](?!\p{L})|大学|科学院/iu;
   const localPlace = /^(?:(?:university|college) (?:park|station|city|place)|state college|大学帕克|大学公园|大学城|州学院市)(?:\s+(?:[a-z.]{2,5}|\d{4,6}(?:-\d{4})?))*$/i;
   const usState = /^(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$/;
   // UI aliases are separate from the original byline, URLs and export data.
@@ -673,8 +683,26 @@
     return nation ? (locale === 'zh' ? regionLabels.of(nation.code) : nation.name) : label;
   }
 
+  // Some journal addresses put the locality and postcode before the organization.
+  // Parse the printed locality, without supplying a country when it wasn't printed.
+  function chinesePlace(text) {
+    return text.replace(/^(?:河北|山西|辽宁|吉林|黑龙江|江苏|浙江|安徽|福建|江西|山东|河南|湖北|湖南|广东|海南|四川|贵州|云南|陕西|甘肃|青海|台湾)省?\s*(?=\p{Script=Han}{2})/u, '');
+  }
+
   function affiliationParts(raw) {
+    const leading = raw.match(/^中国([\p{Script=Han} ]{2,16}?)\s*(\d{6})\s+(.+)$/u);
+    if (leading) return { name: leading[3], description: '', address: [`${chinesePlace(leading[1].trim())} ${leading[2]}`, '中国'] };
+    const trailing = raw.match(/^(.+?)[，,]\s*([\p{Script=Han} ]{2,16}?)\s*(\d{6})$/u);
+    if (trailing) {
+      const school = trailing[1].match(/^(.+?大学)\s+(.+)$/);
+      const lab = trailing[1].match(/^(.+?)[,，]\s*(.+?(?:研究所|大学|研究院))$/);
+      return { name: school?.[1] || lab?.[2] || trailing[1], description: school?.[2] || lab?.[1] || '',
+        address: [`${chinesePlace(trailing[2].trim())} ${trailing[3]}`] };
+    }
     const pieces = singleAddress(raw).split(/\s*[,，;；]\s*/).filter(Boolean);
+    for (let i = pieces.length - 1; i > 0; i--) {
+      if (/^(?:ltd|inc)\.?$/i.test(pieces[i])) pieces.splice(i - 1, 2, `${pieces[i-1]}, ${pieces[i]}`);
+    }
     let parent = -1;
     let lastUnit = -1;
     pieces.forEach((part, i) => {
@@ -699,7 +727,13 @@
       lastUnit++;
     }
     const description = unique(orgs.filter((part, i) => i !== parent && venueKey(part) !== venueKey(name))).join(', ');
-    return { name, description, address: pieces.slice(lastUnit + 1) };
+    const address = pieces.slice(lastUnit + 1);
+    // Indonesian addresses can give the street, district, then city and postcode.
+    if (/^Jl\.?\s/i.test(address[0]) && /^Indonesia$/i.test(address.at(-1)) && address.length >= 3) {
+      const keep = /^\d{5}$/.test(address.at(-2)) ? 3 : 2;
+      return { name, description, address: address.slice(-keep) };
+    }
+    return { name, description, address };
   }
 
   // Publications use both comma-separated addresses and compact forms like
@@ -802,6 +836,7 @@
   function affiliationEntries(value) {
     if (typeof value !== 'string') return [value];
     const parts = value.split(/\s*[;；]\s*/).filter(Boolean);
+    if (parts.length > 1 && parts.slice(0, -1).every((p) => /^(?:department|school|division) of [^,]+$/i.test(p)) && university.test(parts.at(-1))) return [value];
     return parts.length > 1 && parts.every((p) => unitPattern.test(p)) ? parts : [value];
   }
 
@@ -848,12 +883,14 @@
   }
 
   const parsedUnits = new WeakMap();
+  const addressKey = (s) => venueKey(s).replace(/[,，;；\s]+/g, ' ').trim();
+
   function authorUnits(author) {
     const prior = parsedUnits.get(author);
     if (prior && prior.generation === dataGeneration && prior.raw === author.affiliations && prior.details === author.affiliationDetails) return prior.units;
     // Citation metadata often repeats a card's address without commas. Compare the
     // whole text, never substrings: River University Hospital is not River University.
-    const key = (s) => venueKey(s).replace(/[,，;；\s]+/g, ' ').trim();
+    const key = addressKey;
     const parsed = uniqueAffiliations([...values(author.affiliationDetails), ...values(author.affiliations)]);
     const complete = new Set();
     for (const unit of parsed) if (unit.locations.length) {
@@ -1007,10 +1044,40 @@
     return out;
   }
 
-  function combinePeople(people) {
+  // Citation tags can flatten punctuation (Wiley), or JSON-LD can concatenate
+  // several separate addresses (Silverchair). Only compare complete strings
+  // for the same byline slot, never a shared school name or a substring.
+  function reconcileAddresses(data, people) {
+    const lines = data.affiliations;
+    if (lines.length < 2 || lines.some((s) => typeof s !== 'string')) return;
+    const joined = new Set();
+    for (const p of people) {
+      const group = p.affiliations;
+      if (group?.length > 1 && group.every((s) => /[,，]/.test(s))) joined.add(addressKey(group.join(' ')));
+    }
+    const originals = new Map(), removed = new Set();
+    const separators = (line) => line.match(/[,，;；]/g)?.length || 0;
+    for (const line of lines) {
+      const key = addressKey(line);
+      if (joined.has(key)) { removed.add(line); continue; }
+      const previous = originals.get(key);
+      if (previous === line) continue;
+      if (previous && separators(previous) >= separators(line)) removed.add(line);
+      else {
+        if (previous) removed.add(previous);
+        originals.set(key, line);
+      }
+    }
+    if (!removed.size) return;
+    data.affiliations = [...originals.values()];
+    data.affiliationDetails = data.affiliationDetails.filter((u) => !removed.has(u?.raw) || u.url || u.logo);
+  }
+
+  function combinePeople(people, samePaper = false) {
     const [first] = people;
     const data = { orcid: people.map((p) => p.orcid), conflict: people.some((p) => p.conflict) };
     for (const field of personFields) data[field] = people.flatMap((p) => p[field] || []);
+    if (samePaper) reconcileAddresses(data, people);
     data.aliases = unique([...data.aliases, ...people.map((p) => p.name)]).filter((name) => name !== first.name);
     return person(first.name, data);
   }
@@ -1023,7 +1090,7 @@
   }
 
   function sameByline(parts, index) {
-    const author = combinePeople(parts);
+    const author = combinePeople(parts, true);
     const credit = parts.find((p) => p.contribution)?.contribution;
     if (credit) author.contribution = credit;
     const notes = new Set(parts.flatMap((p) => p.roleNotes || []));
@@ -1213,6 +1280,11 @@
     }
     return names.map((name, i) => {
       const data = details[i];
+      if (data.affiliations) {
+        data.affiliations = data.affiliations.map((s) => s.replace(/^\d{1,3}(?=(?:Department|School|Institute|University|Faculty|Center|Centre|Laboratory)\b)/i, '')
+          .replace(/[;,，；]\s*e-?mail\s*[:：]\s*[^;]*@[^;]*$/i, '').trim());
+        if (data.affiliations.length > 1) data.affiliationDetails = data.affiliations.map((s) => normalizeAffiliation(s));
+      }
       const author = person(name, { ...data, links: values(data.links).map(profileLink) });
       if (data.corresponding?.some(isExplicit)) author.isCorrespondingAuthor = true;
       if (data.first?.some(isExplicit)) author.isCoFirstAuthor = true;
@@ -1283,11 +1355,15 @@
 
   function bylineNotes() {
     const notes = new Map();
-    for (const node of document.querySelectorAll(noteNodes)) {
+    for (const node of document.querySelectorAll(`${noteNodes}, .authornote-details .authorNote`)) {
       if (node.closest(unrelated) || node.matches('a, button, sup, .author-ref') || node.querySelector('li, .affiliation, .author-name')) continue;
       if (node.matches('.author-notes, .author-contributions') && node.querySelector('p, .author-note, .footnote')) continue;
-      const label = textOf(node.querySelector('sup, .label, .affiliation-label, .affiliation-number'));
+      const label = textOf(node.querySelector('sup, .label, .affiliation-label, .affiliation-number, .note_number'));
       const keys = [node.id, node.getAttribute('data-affiliation-id'), label || textOf(node).match(/^[†‡*#§¶]+/)?.[0]];
+      if (node.matches('[role="doc-footnote"]')) {
+        const targets = node.querySelectorAll('[id^="afn" i]');
+        if (targets.length === 1) keys.push(targets[0].id);
+      }
       const content = textOf(node);
       if (content.length > 800) continue;
       const cor = correspondence.test(`${node.className} ${content}`) || /^cor(?:r|resp)?[-_]?\d+$/i.test(node.id);
@@ -1336,7 +1412,7 @@
       if (node !== root || node.matches?.('.email, [itemprop="email"]')) data.emails.push(...mailAddresses(textOf(node)));
     }
     if (root.getAttribute?.('data-affiliation')) data.affiliations.push(root.getAttribute('data-affiliation'));
-    const fields = own(affiliationNodes);
+    const fields = own(affiliationNodes).filter((n) => !n.matches('.institution') || !n.parentElement?.closest('.aff, .affiliation'));
     if (root.matches?.(authorCards)) {
       for (const p of own('p, address')) {
         const line = textOf(p);
@@ -1382,6 +1458,10 @@
     if (scope.matches?.(contributorCard)) {
       const credit = textOf(scope.querySelector('.core-credits')).replace(/^roles?\s*:\s*/i, '');
       if (credit && credit.length <= 1200 && !pendingField.test(credit)) data.contribution = credit;
+    } else if (scope.matches?.('.author-info')) {
+      const credits = Array.from(scope.querySelectorAll('p'), textOf).filter((v) => /^contributions?\s*:/i.test(v));
+      const credit = unique(credits.map((s) => s.replace(/^contributions?\s*:\s*/i, ''))).join('; ');
+      if (credit && credit.length <= 1200 && !pendingField.test(credit) && !credit.includes('@')) data.contribution = credit;
     }
     const refs = [];
     const markers = 'sup, .author-ref, [href^="#"], [data-affiliation-ids], [data-rid], [data-corresponding], [data-co-first], [data-equal-contrib], [data-equal-contribution], [title], [aria-label], [alt], [aria-controls], [aria-describedby], [data-target], [class*="corresp" i], .equal-contrib, .equal-contribution, .co-first-author, svg title, svg use';
@@ -1390,8 +1470,11 @@
       if (!node.getAttribute) continue;
       const attr = (key) => node.getAttribute(key) || '';
       const label = ['aria-label', 'title', 'alt', 'class', 'xlink:href'].map(attr).join(' ') + (node.matches('svg title, svg use') ? textOf(node) + attr('href') : '');
+      // A Wiley accordion's envelope opens contact details even on older pages
+      // with no correspondence label. The labeled card provides the role.
       if (isExplicit(attr('data-corresponding')) || correspondence.test(label) ||
-          (node.matches(mailIcons) && node.closest('.loa, .loa__author, .article-header__authors, .contrib-group, .c-article-author-list, .art-authors') && !node.closest(`${authorCards}, .share, .social-share`))) data.isCorrespondingAuthor = true;
+          (node.matches(mailIcons) && node.closest('.loa, .loa__author, .article-header__authors, .contrib-group, .c-article-author-list, .art-authors') &&
+            !node.closest(`${authorCards}, .share, .social-share, .author-name.accordion-tabbed__control`))) data.isCorrespondingAuthor = true;
       if (isExplicit(attr('data-co-first')) || sharedFirst.test(label)) data.isCoFirstAuthor = true;
       if (isExplicit(attr('data-equal-contrib')) || isExplicit(attr('data-equal-contribution')) || equalContribution.test(label)) {
         (data.roleNotes ??= []).push(equalMarker);
@@ -1457,7 +1540,7 @@
         name = cleanText(node.getAttribute('data-author-name')) || authorLabel(label);
       }
       if (!name || name.length > 160 || !/\p{L}/u.test(name) || name.includes('@') || /^(?:(?:show (?:more|less)|view (?:more|profile|affiliations)|author links?|authors?|e-?mail|corresponding author|orcid|expand|collapse)\b|显示更多|收起|展开|邮箱)/i.test(name)) continue;
-      const card = node.closest?.(`${authorRows}, li`) || node;
+      const card = node.matches?.('.nonDisambigAuthorLink') ? node : node.closest?.(`${authorRows}, li`) || node;
       const scope = card === group || (card !== node && card.querySelectorAll('.given-name, .author-name').length > 1) ? node : card;
       if (visited.has(scope)) continue;
       visited.add(scope);
@@ -1563,7 +1646,7 @@
     }
   }
 
-  function stateAuthor(node, notes) {
+  function stateAuthor(node, notes, shared) {
     const fields = partsOf(node);
     const get = (key) => stateText(node[key] || fields.find((n) => tagOf(n) === key));
     const name = cleanText([node.givenName || node.firstName || get('given-name'), node.familyName || node.lastName || get('surname')].join(' ')) || labelOf(node) || cleanText(node.fullName);
@@ -1577,6 +1660,8 @@
       orcid: node.$?.orcid || get('orcid'),
     };
     structuredCredit(data, node);
+    const roles = unique(fields.filter((n) => tagOf(n) === 'contributor-role').map((n) => stateText(n))).join('; ');
+    if (roles && roles.length <= 1200 && !pendingField.test(roles)) data.contribution = roles;
     const refs = [...values(node.affiliationIds), ...values(node.correspondenceIds), ...values(node.footnoteIds)];
     for (const child of fields) {
       if (/^(?:cross-ref|xref)$/.test(tagOf(child))) refs.push(...cleanText(child.$?.refid || child.$?.rid || stateText(child)).split(/[\s,]+/));
@@ -1584,6 +1669,10 @@
       if (/^(?:e-address|email|email-address|encoded-e-address)$/.test(tagOf(child))) data.emails.push(stateText(child), child.$?.href, child.$?.['xlink:href']);
     }
     applyNotes(data, notes, refs);
+    // Only a sole sibling affiliation is implicit. Never replace a missing,
+    // ambiguous or out-of-group institution reference with the shared one.
+    if (shared && !data.affiliationDetails.length && !data.affiliations.length && !values(node.affiliationIds).length &&
+        refs.every((ref) => shared.other.has(ref))) applyNotes(data, notes, [shared.id]);
     return authorCredit(person(name, data), data);
   }
 
@@ -1615,6 +1704,7 @@
       }
       if (!matches(root) || !matches(root.article) || !matches(root.article?.metadata) || !matches(root.chapter)) continue;
       const people = [];
+      const sharedUnits = new Map();
       const visit = (node, key, depth = 0) => {
         if (!node || depth > 10) return;
         if (Array.isArray(node)) {
@@ -1622,6 +1712,15 @@
           return;
         }
         const tag = tagOf(node) || key;
+        if (tag === 'author-group') {
+          const children = partsOf(node), units = children.filter((n) => tagOf(n) === 'affiliation');
+          const id = units.length === 1 && (units[0].$?.id || units[0].id);
+          if (id) {
+            const other = new Set(children.filter((n) => /^(?:correspondence|footnote|fn|author-note)$/.test(tagOf(n)))
+              .map((n) => n.$?.id || n.id).filter(Boolean));
+            for (const n of children) if (tagOf(n) === 'author') sharedUnits.set(n, { id, other });
+          }
+        }
         if (/^(?:article[-_]?history|history|dates|publicationDates|date[-_]?(?:received|revised|accepted|available|published)|(?:received|revised|accepted|availableOnline|versionOfRecord)(?:Date)?)$/i.test(tag)) {
           stateDates(result.dates, node, tag);
         } else if (tag === 'author' || (tag === 'authors' && (node.name || node.fullName || node.givenName || node.firstName || node.surname))) {
@@ -1650,7 +1749,7 @@
       visit(root, 'root');
       const authors = [];
       for (const node of people) {
-        const author = stateAuthor(node, result.notes);
+        const author = stateAuthor(node, result.notes, sharedUnits.get(node));
         if (!author) continue;
         for (const id of [node.$?.id, node.id, node.authorId, node.$?.['author-id']]) rememberOwner(result.owners, id, author.name);
         authors.push(author);
@@ -1677,6 +1776,28 @@
     return new RegExp(`(?:^|[^\\p{L}])${literal}(?:$|[^\\p{L}])`, 'iu').test(content);
   }
 
+  // Some bylines open a class-targeted modal instead of an ID. Require a
+  // one-to-one edge and a matching title before admitting it as evidence.
+  function linkedAuthorModals(cards) {
+    const targets = new Map(), labels = new Map();
+    for (const control of document.querySelectorAll('.authors-with-affiliations [data-target]')) {
+      const target = control.getAttribute('data-target');
+      if (!/^\.author\d+$/.test(target) || control.closest(unrelated)) continue;
+      targets.set(target, targets.has(target) ? null : control);
+    }
+    for (const [target, control] of targets) {
+      const matches = document.querySelectorAll(`.modal${target}`);
+      for (const card of matches) cards.delete(card);
+      if (!control || matches.length !== 1) continue;
+      const card = matches[0], titles = card.querySelectorAll('.modal-title');
+      const label = textOf(titles[0]);
+      if (titles.length !== 1 || !label || bylineKey(label) !== bylineKey(textOf(control))) continue;
+      labels.set(card, label);
+      cards.add(card);
+    }
+    return labels;
+  }
+
   function bylineExtras(primary, owners, notes, contributorLinks) {
     const names = groupByName(primary), extras = new Map(), replicas = new Set();
     const cards = new Set(document.querySelectorAll(`${authorCards}, ${contactNodes}`));
@@ -1686,13 +1807,15 @@
       if (target && !target.matches('a, button, sup, form, input') && !target.closest(unrelated) &&
           target.querySelector('a[href*="orcid.org"], a[href^="mailto:"], [data-orcid], [itemprop="email"]')) cards.add(target);
     }
+    const modalLabels = linkedAuthorModals(cards);
     for (const card of cards) {
       if (contributorLinks.size && card.closest(contributorCard)) continue;
+      if (card.closest('.al-authors-list .al-author-info-wrap')) continue; // validated by flyoutAuthor
       if (card.closest(unrelated) || card.querySelector('textarea, form') || card.querySelectorAll('.author-name, .contrib-name').length > 1) continue;
       const signature = `${owners.get(card) || ''}\n${card.outerHTML}`;
       if (signature && replicas.has(signature)) continue;
       if (signature) replicas.add(signature);
-      const label = cardName(card) || (card.matches('a') ? authorLabel(card) : '');
+      const label = modalLabels.get(card) || cardName(card) || (card.matches('a') ? authorLabel(card) : '');
       const known = unique([card, ...panelOwnerRefs(card)].map((id) => owners.get(id)).filter(Boolean).map(bylineKey));
       const named = bylineKey(label), content = textOf(card);
       const personLabel = card.querySelector('.author-name, .author-info__name, .author-card-title, .author-panel__name, [property~="givenName"], [property~="familyName"], .heading [property~="name"]');
@@ -1707,7 +1830,11 @@
       if (!primary.length && specific && named && label.length <= 160 && !pendingField.test(label)) keys = [named];
       if (!keys.length) continue;
       const info = authorEvidence(card, notes);
-      if (!info.emails.length) info.emails.push(...inlineEmails(card));
+      // Wiley can repeat a joint correspondence paragraph verbatim in each
+      // card. Only the personal account links identify that card's owner.
+      if (card.matches('.author-info') && card.querySelector('.corr-email')) {
+        info.emails = Array.from(card.querySelectorAll('a.sm-account__link[href^="mailto:"]'), (a) => a.getAttribute('href'));
+      } else if (!info.emails.length) info.emails.push(...inlineEmails(card));
       if (unique(info.emails.map(emailOf)).length > 1 && !names.has(named)) info.emails = [];
       if (correspondence.test(content)) info.isCorrespondingAuthor = true;
       for (const key of keys) {
@@ -1796,10 +1923,173 @@
 
   // An exact copy with no evidence to preserve can be replaced as a whole.
   // Never use a position to transfer a contact between two existing identities.
-  function bareRoster(list, richer) {
+  function bareRoster(list, richer = list) {
     return list.length === richer.length && list.every((p, i) => p.name === richer[i].name &&
       !p.orcid && !p.conflict && !p.contribution && !p.roleNotes?.length && !p.isCorrespondingAuthor &&
       !p.isCoFirstAuthor && !(i && p.isFirstAuthor) && !personFields.some((k) => p[k]?.length));
+  }
+
+  // A comma before an index belongs to that author, not to a second person.
+  // Keep surname-first Latin names intact in semicolon-separated lists.
+  function printedAuthors(line) {
+    const text = cleanText(line).replace(/[,，;；、|]+$/, '');
+    const delim = /[;；|]/.test(text) ? /[;；|]/ : /[，,、](?!\s*\d)/;
+    let parts = text.split(delim).map(cleanText);
+    if (parts.length > 1 && !/[;；|\p{Script=Han}]/u.test(text) && parts.some((s) => !/\s/.test(s))) parts = [text];
+    const rows = [];
+    for (const part of parts) {
+      const value = part.replace(/[*＊†‡\s]+$/u, '');
+      const suffix = value.match(/\d+(?:\s*[,，]\s*\d+)*[)）]?$/);
+      let name = cleanText(suffix ? value.slice(0, suffix.index) : value);
+      if (/^[\p{Script=Han} ]+$/u.test(name)) name = name.replace(/ /g, '');
+      if (!/\p{L}/u.test(name) || name.length > 160 || /[@<>{}:：]/.test(name)) return [];
+      rows.push({ name, refs: suffix?.[0].match(/\d+/g) || [], emails: [] });
+    }
+    return rows;
+  }
+
+  // Read alternating text, superscripts and contact links without flattening
+  // the contacts of a whole byline into the first person's record.
+  function inlineRoster(root) {
+    const rows = [];
+    for (const node of root.childNodes) {
+      if (node.nodeType === 3) {
+        const text = cleanText(node.textContent).replace(/^[,，;；、()（）\s]+|[()（）\s]+$/gu, '');
+        if (text) rows.push(...printedAuthors(text));
+        continue;
+      }
+      const owner = rows.at(-1);
+      if (!owner || !node.matches?.('sup, a[href^="mailto:"]')) continue;
+      if (node.matches('sup') && /^[\d,，、)）\s]+$/.test(textOf(node))) owner.refs.push(...(textOf(node).match(/\d+/g) || []));
+      const info = authorEvidence(node, new Map());
+      owner.emails.push(...info.emails);
+      if (info.isCorrespondingAuthor) owner.isCorrespondingAuthor = true;
+    }
+    return rows;
+  }
+
+  function addressLines(root) {
+    if (!root) return [];
+    const copy = root.cloneNode(true);
+    for (const br of copy.querySelectorAll('br')) br.replaceWith(';');
+    for (const mark of copy.querySelectorAll('sup')) mark.replaceWith(`${textOf(mark)} `);
+    const text = textOf(copy).replace(/^[（(]([\s\S]*)[）)]$/, '$1');
+    return text.split(/\s*[;；]+\s*(?=\d+\s*[.)、）])/).map((part) => {
+      const [, id, raw] = part.match(/^(?:(\d+)\s*[.)、）]\s*)?(.+)$/) || [];
+      return [id, cleanText(raw).replace(/[;；]+$/, '')];
+    });
+  }
+
+  function indexedPeople(rows, lines) {
+    const notes = new Map();
+    for (const [id, raw] of lines) {
+      if (id && raw) addNote(notes, [id], { affiliation: raw, unit: normalizeAffiliation(raw) });
+    }
+    const shared = lines.length === 1 && !lines[0][0] && !rows.some((row) => row.refs.length) && lines[0][1];
+    return rows.map((row) => {
+      const data = { ...row, affiliations: shared ? [shared] : [] };
+      applyNotes(data, notes, row.refs);
+      return authorCredit(person(row.name, data), data);
+    });
+  }
+
+  // Oxford Academic and GeoScienceWorld use nested author flyouts. Ignore
+  // search links and the duplicate expanded author directory below the list.
+  function flyoutAuthor(row) {
+    const label = (node) => {
+      const copy = node?.cloneNode(true);
+      for (const marker of copy?.querySelectorAll('sup, .info-card-footnote, .contributor-corresponding') || []) marker.remove();
+      return cleanText(textOf(copy).replace(/[\u200b\u2060]/g, ''));
+    };
+    const trigger = row.querySelector('.linked-name');
+    const name = label(trigger), target = trigger?.getAttribute('aria-controls');
+    const cards = row.querySelectorAll('.info-card-author');
+    if (!name || cards.length !== 1 || (target && cards[0].closest('.al-author-info-wrap')?.id !== target) ||
+        bylineKey(label(cards[0].querySelector('.info-card-name'))) !== bylineKey(name)) return person(name);
+    const card = cards[0], details = contactInfo(card.querySelector('.info-card-location'));
+    const contact = card.querySelector('.info-author-correspondence');
+    if (contact) details.emails.push(...contactInfo(contact).emails, ...inlineEmails(contact));
+    details.isCorrespondingAuthor = correspondence.test(textOf(contact)) || Boolean(trigger.querySelector('.contributor-corresponding, .icon-corresponding_author'));
+    // .institution is a component of the enclosing .aff, not a second address.
+    details.affiliations = Array.from(card.querySelectorAll('.info-card-affilitation > .aff, .info-card-affiliation > .aff'), affiliationText);
+    details.affiliationDetails = details.affiliations.map((raw) => normalizeAffiliation(raw));
+    return authorCredit(person(name, details), details);
+  }
+
+  function indexedByline(meta) {
+    const agrees = (rows) => !meta.length || (rows.length === meta.length && rows.every((r, i) => bylineKey(r.name) === bylineKey(meta[i].name)));
+    for (const list of document.querySelectorAll('.al-authors-list')) {
+      if (list.closest(unrelated)) continue;
+      const rows = Array.from(list.querySelectorAll('.al-author-name'), flyoutAuthor);
+      if (rows.length && rows.every((r) => r.name) && agrees(rows)) return rows;
+    }
+    for (const list of document.querySelectorAll('.articleCn ul.article-author, .articleEn ul.article-author')) {
+      if (list.closest(unrelated)) continue;
+      const scope = list.closest('.articleCn, .articleEn');
+      const authors = [...list.querySelectorAll('li > [data-authorid]')];
+      if (!authors.length || !agrees(authors.map((a) => ({ name: textOf(a) })))) continue;
+      const details = [...scope.querySelectorAll('.com-author-info .author-info-txzz[id]')];
+      const rows = authors.map((a) => {
+        const li = a.parentElement, id = a.getAttribute('data-authorid');
+        const data = authorEvidence(li, new Map());
+        const cards = details.filter((n) => n.id === id);
+        if (id && cards.length === 1 && authors.filter((n) => n.getAttribute('data-authorid') === id).length === 1) {
+          const card = cards[0];
+          const other = authors.some((n) => n !== a && mentionsAuthor(textOf(card), textOf(n)));
+          if (!other && correspondence.test(textOf(card.closest('.com-author-info')?.querySelector('b')))) {
+            data.isCorrespondingAuthor = true;
+            data.emails.push(...contactInfo(card).emails, ...inlineEmails(card));
+          }
+        }
+        return { ...data, name: textOf(a), refs: textOf(li.querySelector('.com-num')).match(/\d+/g) || [] };
+      });
+      const lines = [...scope.querySelectorAll('.article-author-address[data-afftagid]')].map((li) => {
+        const printed = textOf(li.querySelector('span')).match(/\d+/)?.[0];
+        const id = li.getAttribute('data-afftagid').match(/^aff(\d+)$/i)?.[1];
+        const address = li.querySelector('p')?.cloneNode(true);
+        for (const label of address?.querySelectorAll('.sowise-org-label') || []) label.remove();
+        return printed && id && printed !== id ? [null, ''] : [printed || id, textOf(address)];
+      });
+      if (lines.length === 1 && !rows.some((r) => r.refs.length) && lines[0][0]) lines[0][0] = undefined;
+      return indexedPeople(rows, lines);
+    }
+    const table = document.querySelector('.J_author_cn');
+    if (table && !table.closest(unrelated)) {
+      const rows = printedAuthors(textOf(table));
+      if (rows.length && agrees(rows)) return indexedPeople(rows, addressLines(table.closest('tr')?.nextElementSibling?.querySelector('.J_author_dizhi')));
+    }
+    const panel = document.querySelector('#divPanel');
+    const header = panel?.previousElementSibling?.querySelector('span');
+    if (header && panel.querySelector('address .mag-xml-aff-label-sup') && !panel.closest(unrelated)) {
+      const rows = inlineRoster(header);
+      if (rows.length && agrees(rows)) {
+        for (const item of panel.querySelectorAll('.code-style > li')) {
+          const label = textOf(item.querySelector('code'));
+          if (!correspondence.test(label) && !/作者简介/.test(label)) continue;
+          const owners = rows.filter((row) => mentionsAuthor(textOf(item), row.name));
+          if (owners.length !== 1) continue;
+          if (correspondence.test(label)) owners[0].isCorrespondingAuthor = true;
+          const emails = unique([...inlineEmails(item), ...contactInfo(item).emails.map(emailOf)]);
+          if (emails.length === 1) owners[0].emails.push(...emails);
+        }
+        return indexedPeople(rows, [...panel.querySelectorAll('address li')].flatMap(addressLines));
+      }
+    }
+    const archive = document.querySelector('.article .author_name_list');
+    if (archive && !archive.closest(unrelated)) {
+      const rows = inlineRoster(archive), creators = getMetaValues('dc.creator');
+      if (rows.length && agrees(rows)) {
+        // Keep verified bilingual pairs as aliases, never as extra people.
+        const alternate = document.querySelectorAll('.article .author_name_list')[1];
+        const translated = alternate ? inlineRoster(alternate) : [];
+        if (creators.length === rows.length * 2 && translated.length === rows.length && rows.every((r, i) =>
+          r.name === creators[i*2] && translated[i].name === creators[i*2+1] && /\p{Script=Han}/u.test(r.name) && /^[a-z]/i.test(translated[i].name))) {
+          rows.forEach((r, i) => { r.aliases = [translated[i].name]; });
+        }
+        return indexedPeople(rows, addressLines(archive.closest('.article').querySelector('.affiliation_list')));
+      }
+    }
+    return [];
   }
 
   function extractByline(jsonLd, items, embedded, emailButtons) {
@@ -1810,13 +2100,15 @@
     const { people, contributorLinks } = domByline(notes, embedded.owners, emailButtons);
     const roster = (list) => collapseByline(list.filter((p) => p.name && !pendingField.test(p.name)));
     const dom = roster(people);
-    const sources = [...[meta, structured, embedded.authors].map(roster), dom];
+    const indexed = indexedByline(meta);
+    const sources = [...[meta, indexed, structured, embedded.authors].map(roster), dom];
     let primary = sources.find((s) => s.length) || [];
     for (const source of sources) {
       if (source.length <= primary.length) continue;
       const names = groupByName(source);
       if (names.size > groupByName(primary).size && primary.every((p) => names.has(bylineKey(p.name)))) primary = source;
     }
+    if (!primary.length) primary = printedAuthors(getFirstMeta('citation_authors')).map((row) => person(row.name));
     if (!primary.length) primary = roster(getMetaValues('dc.creator', 'dcterms.creator', 'author').map((name) => person(name)));
     if (contributorLinks.size && bareRoster(primary, dom)) primary = dom;
     const cards = bylineExtras(primary, embedded.owners, notes, contributorLinks);
@@ -1854,22 +2146,47 @@
     ];
     for (const value of candidates) {
       if (typeof value !== 'string') continue;
-      const title = cleanText(value).replace(/^(?:article|paper)\s*[:|-]\s*/i, '');
+      const title = cleanText(value.replace(/<\/?(?:i|b|em|strong|sub|sup|italic|bold)>/gi, '')).replace(/^(?:article|paper)\s*[:|-]\s*/i, '');
       if (!isPlaceholderTitle(title)) return title;
     }
     return '';
   }
 
+  const publicationHeader = '.core-date-published [property~="datePublished"]';
+
   function extractDates(jsonLd, embedded = {}) {
     const history = pageHistory();
+    // Citation metadata can use the later version-of-record date for online
+    // publication. The article's dated e-publication header is more specific.
+    const epub = document.querySelector('.epub-sections .epub-section .epub-date');
+    if (epub && !epub.closest(unrelated) && /^first published\s*:/i.test(textOf(epub.parentElement))) {
+      const first = parseDate(textOf(epub));
+      if (isoDate(first)) history.availableOnlineDate ||= first;
+    }
     const meta = {
       receivedDate: getFirstMeta('citation_received', 'citation_received_date', 'article:received', 'prism.received', 'dateReceived', 'date_received', 'received', 'submitted') || jsonLd?.dateReceived || jsonLd?.dateSubmitted,
       revisedDate: getFirstMeta('citation_revised', 'citation_revision_date', 'citation_revised_date', 'article:revised', 'dateRevised', 'date_revised', 'revised') || jsonLd?.dateRevised,
       acceptedDate: getFirstMeta('citation_accepted', 'citation_accepted_date', 'article:accepted', 'prism.accepted', 'dateAccepted', 'date_accepted', 'accepted') || jsonLd?.dateAccepted,
       availableOnlineDate: getFirstMeta('citation_online_date', 'citation_available_online_date', 'prism.onlineDate', 'dateAvailable') || jsonLd?.dateAvailable,
       versionOfRecordDate: getFirstMeta('citation_version_of_record_date', 'version_of_record_date', 'dateVersionOfRecord') || jsonLd?.dateVersionOfRecord,
-      publishedDate: getFirstMeta('citation_publication_date', 'citation_date', 'article:published_time', 'prism.publicationDate', 'dc.date', 'dc.date.issued', 'dcterms.issued', 'datePublished', 'publication_date') || jsonLd?.datePublished,
+      // The first dc.date is often the online date, not the dated issue.
+      publishedDate: getFirstMeta('citation_date') || getFirstMeta('citation_publication_date') || getFirstMeta('publish_date') ||
+        textOf(document.querySelector('.article-top-widget .article-date')) ||
+        getFirstMeta('article:published_time', 'prism.publicationDate', 'dc.date', 'dc.date.issued', 'dcterms.issued', 'datePublished', 'publication_date') || jsonLd?.datePublished,
     };
+    // Older article metadata sometimes stops at YYYY-MM. Refine it from
+    // the article header only when the full date agrees with that precision.
+    const partial = cleanText(meta.publishedDate).match(/^(\d{4})(?:[-./](\d{1,2}))?$/);
+    if (partial) {
+      const prefix = partial[2] ? `${partial[1]}-${partial[2].padStart(2, '0')}-` : `${partial[1]}-`;
+      const days = unique(Array.from(document.querySelectorAll(publicationHeader), (node) =>
+        !node.closest(unrelated) && isoDate(parseDate(textOf(node)))));
+      if (days.length === 1 && days[0].startsWith(prefix)) meta.publishedDate = days[0];
+    }
+    if (!meta.publishedDate && !history.publishedDate && document.querySelector('.J_author_cn')) {
+      const issue = cleanText(document.body?.innerText?.slice(0, 1800)).match(/\b(19\d{2}|20\d{2}),?\s*Vol\.\s*\d+\s+Issue\b.{0,90}?DOI\s*[:：]\s*(10\.\S+)/i);
+      if (issue && normalizeDoi(issue[2]) === normalizeDoi(getFirstMeta('citation_doi'))) meta.publishedDate = issue[1];
+    }
     const dates = {};
     for (const key of dateFields) {
       const value = parseDate(meta[key]);
@@ -1907,6 +2224,11 @@
   function mergeByline(row, paper) {
     const existing = collapseByline(displayAuthors(row)).slice();
     const incoming = collapseByline(displayAuthors(paper));
+    if (incoming.length && existing.length === incoming.length * 2 && incoming.every((p, i) =>
+        p.name === existing[i*2].name && /\p{Script=Han}/u.test(p.name) && /^[A-Za-z]/.test(existing[i*2+1].name) &&
+        p.aliases?.includes(existing[i*2+1].name)) && bareRoster(existing)) {
+      return incoming.map((p, i) => signedAuthor(p, i));
+    }
     if (!existing.length || bareRoster(existing, incoming)) return incoming.map((p, i) => signedAuthor(p, i));
     const order = [], byKey = new Map(), names = new Map();
     const groups = groupByName(incoming);
@@ -2319,6 +2641,7 @@
       if (event?.persisted || event?.type === 'resume') pageDirty = true;
       clearTimeout(settled);
       if (document.hidden) {
+        if (zoteroCheck?.probe?.pending) cancelZoteroProbe(zoteroCheck);
         if (zoteroCheck?.pending) resetZotero();
         return;
       }
@@ -2463,7 +2786,7 @@
         connected: 'Local API available. This connection check does not search your library.',
         matched: 'Current paper: saved in Zotero. Use the red Z to open it.', missing: 'Current paper: no exact match in the selected libraries.',
         incomplete: 'Current paper: lookup incomplete. Try again.', off: 'Choose a library to enable read-only checks.',
-        denied: 'In Zotero, enable the local API under Settings → Advanced, then retry.',
+        denied: 'Check “Allow other applications on this computer to communicate with Zotero” in Zotero → Settings → Advanced → Miscellaneous, then retry.',
         unavailable: 'Start Zotero Desktop and allow Tampermonkey to connect to 127.0.0.1, then retry.',
         unsupported: 'Use Tampermonkey with the script’s local request permission enabled.' },
       settings: 'Settings', iconPrivacy: 'Look up school names with ROR and website icons with Google. Cached results stay available when off.',
@@ -2552,7 +2875,7 @@
         connected: '本地 API 可用。本次连接检测未检索文献。',
         matched: '当前论文：已存入 Zotero，点击红色 Z 打开。', missing: '当前论文：所选文献库中未找到精确匹配。',
         incomplete: '当前论文：核对未完成，请重试。', off: '选择文献库后即可启用只读核对。',
-        denied: '请在 Zotero 的“设置 → 高级”中启用本地 API，然后重试。',
+        denied: '请在 Zotero 的“设置 → 高级 → 杂项”检查本地 API 选项“允许此计算机上的其他应用程序与 Zotero 通讯”，然后重试。',
         unavailable: '请启动 Zotero 桌面端，并允许 Tampermonkey 连接 127.0.0.1，然后重试。',
         unsupported: '请使用 Tampermonkey，并允许脚本发起本机请求。' },
       byPapers: '论文数从多到少', byName: '名称顺序', byVisit: '最近打开优先', columnPapers: '论文数', noEntries: '这个分类还没有记录。',
@@ -2723,11 +3046,18 @@
           headers: { 'Zotero-API-Version': '3', 'Zotero-Allowed-Request': 'true', Accept: 'application/json' },
           onerror: fail, onabort: fail, ontimeout: fail,
           onload(result) {
+            if (result.finalUrl && result.finalUrl !== zoteroAPI + path) return fail();
             if (result.status === 403) return finish('denied');
-            if (result.status !== 200 || !Array.isArray(result.response) ||
-                (result.finalUrl && !result.finalUrl.startsWith(zoteroAPI))) return fail();
+            if (result.status !== 200) return fail();
+            // Some GM adapters return the JSON payload as text even with responseType: 'json'.
+            let rows;
+            try {
+              rows = result.response ?? result.responseText;
+              if (typeof rows === 'string') rows = JSON.parse(rows);
+            } catch { return fail(); }
+            if (!Array.isArray(rows)) return fail();
             const total = Number(result.responseHeaders?.match(/^Total-Results:\s*(\d+)/im)?.[1]);
-            finish(null, { rows: result.response, total });
+            finish(null, { rows, total });
           },
         });
       } catch { fail(); }
@@ -2766,9 +3096,17 @@
     return '';
   }
 
+  function cancelZoteroProbe(check) {
+    const probe = check.probe;
+    if (!probe) return;
+    delete check.probe;
+    probe.abort?.();
+  }
+
   function resetZotero() {
     if (!zoteroCheck) return;
     zoteroCheck.cancelled = true;
+    cancelZoteroProbe(zoteroCheck);
     zoteroCheck.abort?.();
     zoteroCheck = null;
     widget?.syncZotero?.();
@@ -2779,7 +3117,7 @@
   function zoteroConnection(scope) {
     if (typeof GM_xmlhttpRequest !== 'function' || typeof GM_getValue !== 'function') return 'unsupported';
     if (scope === 'off') return 'off';
-    const status = zoteroCheck?.status || 'idle';
+    const status = zoteroCheck?.probe?.status || zoteroCheck?.status || 'idle';
     return ['matched', 'missing', 'incomplete'].includes(status) ? 'connected' : status;
   }
 
@@ -2787,6 +3125,27 @@
     const { rows } = await zoteroGet(check, 'itemTypes');
     if (!rows.some((type) => type?.itemType === 'journalArticle')) throw new Error('unavailable');
     return '';
+  }
+
+  // A manual connection test has its own timeout and never changes the last
+  // paper match, search cache or selected Zotero item.
+  function testZoteroConnection() {
+    const check = zoteroCheck;
+    if (!routeActive || libraryMode || document.hidden || document.prerendering || zoteroScope() === 'off' ||
+        !check?.recordKey || check.recordKey !== trackedRecord?.key || check.pending) return;
+    if (check.probe?.pending) return check.probe.pending;
+    const probe = { deadline: Date.now() + 3500, status: 'checking' };
+    check.probe = probe;
+    probe.pending = probeZotero(probe).then(() => 'connected', (e) => e.message === 'denied' ? 'denied' : 'unavailable')
+      .then((status) => {
+        if (check !== zoteroCheck || check.probe !== probe) return;
+        probe.status = status;
+        probe.checkedAt = Date.now();
+        probe.pending = null;
+        widget?.syncZotero?.();
+      });
+    widget?.syncZotero?.();
+    return probe.pending;
   }
 
   function refreshZotero(force = false, allowProbe = false) {
@@ -2805,6 +3164,7 @@
     if (previous?.id === id) {
       if (previous.pending) return previous.pending;
       if (!force && Date.now() < previous.expires) return;
+      cancelZoteroProbe(previous);
     } else resetZotero();
     const check = { id, recordKey: lookup ? trackedRecord.key : null, deadline: Date.now() + 7000, status: 'checking', href: previous?.id === id ? previous.href : '' };
     zoteroCheck = check;
@@ -4309,6 +4669,7 @@
             <div class="zotero-status">
               <div role="status" aria-atomic="true"><span class="zotero-state"></span><time></time><span id="zotero-help"></span></div>
               <button type="button"></button>
+              <button type="button" class="zotero-test" data-label="zoteroTest" hidden></button>
             </div>
           </div>
           <div class="setting dav-setting" id="dav-setting">
@@ -4455,6 +4816,7 @@
     const zoteroChoice = shadow.querySelector('#preference-zotero');
     const zoteroStatus = shadow.querySelector('.zotero-status');
     const zoteroRefresh = zoteroStatus.querySelector('button');
+    const zoteroTest = zoteroStatus.querySelector('.zotero-test');
     const zoteroIndicator = shadow.querySelector('.zotero-indicator');
     const zoteroTime = zoteroStatus.querySelector('time');
     const zoteroHelp = zoteroStatus.querySelector('#zotero-help');
@@ -4514,17 +4876,22 @@
         node.dataset.state = state;
         node.textContent = label;
       }
-      const stamp = result?.checkedAt && new Date(result.checkedAt);
+      const checkedAt = result?.probe?.checkedAt || result?.checkedAt;
+      const stamp = checkedAt && new Date(checkedAt);
       zoteroTime.hidden = !stamp;
       zoteroTime.textContent = stamp ? `${text.zoteroChecked} ${stamp.toLocaleTimeString(text === messages.zh ? 'zh-CN' : 'en')}` : '';
       if (stamp) zoteroTime.dateTime = stamp.toISOString();
       else zoteroTime.removeAttribute('datetime');
-      zoteroHelp.textContent = text.zoteroHelp[result?.status || state];
+      const help = result?.probe && (state !== 'connected' || !['matched', 'missing', 'incomplete'].includes(result.status))
+        ? state : result?.status || state;
+      zoteroHelp.textContent = text.zoteroHelp[help];
       zoteroIndicator.title = [label, zoteroHelp.textContent, zoteroTime.textContent].filter(Boolean).join(' · ');
       zoteroIndicator.setAttribute('aria-label', `${label} · ${text.settings}`);
       zoteroRefresh.textContent = result?.recordKey ? text.zoteroRefresh : text.zoteroTest;
       zoteroRefresh.hidden = disabled;
       zoteroRefresh.disabled = disabled || state === 'checking';
+      zoteroTest.hidden = !result?.recordKey;
+      zoteroTest.disabled = disabled || state === 'checking';
       if (libraryMode) return;
       setZoteroLink(button.parentElement, button, true);
       for (const pin of list.querySelectorAll('.record .pinned')) {
@@ -5376,6 +5743,7 @@
     iconChoice.addEventListener('change', () => choose(LOGOS_KEY, iconChoice.checked));
     zoteroChoice.addEventListener('change', () => choose(ZOTERO_KEY, zoteroChoice.value));
     zoteroRefresh.addEventListener('click', () => refreshZotero(true, true));
+    zoteroTest.addEventListener('click', testZoteroConnection);
     zoteroIndicator.addEventListener('click', () => {
       openSettings();
       shadow.querySelector('#zotero-setting').scrollIntoView({ block: 'nearest' });
@@ -5754,7 +6122,7 @@
 
   function installMutationObserver() {
     pageObserver?.disconnect();
-    const selector = `meta, h1, time, #show-more-btn, script[type="application/ld+json"], ${stateScripts}, ${historyNodes}, ${scienceDirectAuthorGroup}, ${authorNodes}, ${authorCards}, ${noteNodes}, ${contactNodes}, ${affiliationNodes}, ${placeNodes}, ${venueNodes.journal}, ${venueNodes.publisher}, [data-orcid], [data-email]`;
+    const selector = `meta, h1, time, #show-more-btn, script[type="application/ld+json"], ${stateScripts}, ${historyNodes}, ${publicationHeader}, ${scienceDirectAuthorGroup}, ${authorNodes}, ${authorCards}, ${noteNodes}, ${contactNodes}, ${affiliationNodes}, ${placeNodes}, ${venueNodes.journal}, ${venueNodes.publisher}, [data-orcid], [data-email]`;
     const relevantText = (node) => {
       if (!node || node.childElementCount > 12) return false;
       const value = node.textContent;
