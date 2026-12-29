@@ -15,7 +15,7 @@ When Paper Trail detects an article, it opens the panel without moving keyboard 
 
 Preferences are saved separately from your history. Article titles, author names and JSON keys stay unchanged. The menu uses [Tampermonkey 5.0+ command IDs](https://www.tampermonkey.net/documentation.php?q=GM_registerMenuCommand).
 
-Drag the river icon to move it along with the Zotero link. Resize the floating panel from the top, left edge or upper-left corner. Closing and reopening preserves the adjustments on this page. **Reloading restores the default icon position and panel size** without changing **Open automatically**. With the icon or resize handle focused, use the arrow keys to adjust, `Shift` for finer steps and `Home` to reset. Double-click a resize handle to reset the size.
+Drag the small river icon to move it. Its single click target stays the same size when a Zotero match arrives. Resize the floating panel from the top, left edge or unmarked upper-left corner. Closing and reopening preserves adjustments on this page. **Reloading restores the default position and size** without changing **Open automatically**. With the icon or resize area focused, use arrow keys to adjust, `Shift` for finer steps and `Home` to reset. Double-click a resize area to reset the size.
 
 ## Find a paper again
 
@@ -54,11 +54,11 @@ Tampermonkey’s [Script Sync](https://www.tampermonkey.net/faq.php?locale=en&q=
 ## Zotero lookup
 
 1. Run Zotero Desktop on this computer. In **Settings → Advanced → Miscellaneous**, check **Allow other applications on this computer to communicate with Zotero** (local API). If it is already enabled, leave it on. If Tampermonkey asks, allow `127.0.0.1` for this feature and reload the paper tab.
-2. Click the Zotero status at the top of the panel or library. **Test connection** reads only Zotero's built-in item types, even on a paper page with groups selected. It does not search the library or replace the last paper match. **Zotero connected** means the API responded, not that the paper is saved.
-3. On an article, only a red **Z** beside the blue river icon or the pinned title means Zotero returned a match. Click it to select that item. Chrome may ask you to allow opening `zotero://` links. Zotero must be installed as the handler.
-4. After saving a paper in Zotero, return to the article. To bypass the short cache, choose **Gear → Zotero lookup → Check now**. Choose **My Library and groups** to search groups after the personal library, or **Off** to stop both connection checks and lookups and remove the links.
+2. Hover over the header **Z** for its status. With no item link, click it for settings. **Gear → Zotero lookup → Test connection** reads only built-in item types and never changes the last paper match. A connected API alone does not mean the paper is saved.
+3. A red **Z** in the header and a dot on the river icon mean a live match. Click the **Z**, or `Shift`-click the river icon (`Shift+Enter` when focused) to open the item. Chrome may ask to open `zotero://` links. The script never opens Zotero automatically.
+4. After saving a paper, return to the article or use **Gear → Zotero lookup → Check now**. **My Library and groups** checks groups after the personal library. **Off** stops lookups and removes the item link.
 
-Paper Trail looks for the full DOI first and can also match the normalized canonical or current page URL. A conflicting DOI rules out a URL match. Titles, citations, notes, attachments and deleted items alone never qualify. Only the current article is checked, not the rest of the history or the library tab.
+Paper Trail checks the current article only through Zotero’s local API. It looks for the full DOI first and can also match the normalized canonical or current page URL. A conflicting DOI rules out a URL match. Titles, citations, notes, attachments and deleted items alone never qualify. The script does not scan your history or search for items from the library tab.
 
 **No red Z?** If connected, **no exact match** only applies to the selected libraries and identifiers on this page. An incomplete lookup is inconclusive. For **access denied**, check the local API setting. If not connected, start Zotero and check Tampermonkey's permission for `127.0.0.1`. Then retry. Status reflects the last check, not continuous monitoring.
 
@@ -74,7 +74,7 @@ The tab uses a [static text document on GitHub](https://github.com/robots.txt#pa
 
 Tabs in the same browser profile share history. Adds, corrections, deletions and clearing still notify other tabs immediately. On return, the script checks a revision marker to avoid reloading unchanged history and skips redundant parsing. Late content, changes and page restoration trigger rechecks. A full date can replace a stale date but a year alone cannot replace a full date. Rechecks do not add visits or change the last-opened time.
 
-The tinted **Current paper** with a pin appears once above the sorted groups in its own tab, provided it matches the selected view and role. The remaining papers keep their sort and group order. Sort, order, group and role controls use two rows in narrower panels.
+The tinted **Current paper** stays above sorted groups when it matches the current filters. Click any value in the borderless toolbar to choose the sorting field, direction, grouping or author role. Hover for labels. Native keyboard controls still work; narrow panels wrap to two rows.
 
 - **Sort by** last open, open count, **Time to acceptance** or journal. The initial view is newest first, without groups. Time to acceptance starts with the shortest interval. Receipt and acceptance on the same day count as **0 days**. Missing, partial, invalid or reversed endpoints have no duration and sort last in either direction.
 - **Group by** publication year, journal, publisher or author. Missing values go last. Each coauthor gets a group, but the paper is stored only once.
@@ -109,9 +109,11 @@ Open an academic profile yourself to add details to a unique match. Scopus, ORCI
 
 Matching requires a checksum-valid ORCID, an exact supported personal profile identifier or an individual email plus the same full name. Names, initials, transliterations, university names and shared directories alone never link people. Conflicting identifiers or multiple possible matches stop automatic enrichment. Not all sites expose these fields, and markup can change.
 
+The directory and author view use the most complete linked byline rather than whichever paper was opened last. They combine an incomplete institutional address with a fuller one only when one site matches all known location fields. Conflicting campuses remain separate. Expand **As published** to check the source papers. Profile-page affiliations are shown separately. The summary never writes another paper’s role, credit or institution into a byline.
+
 ## Institutions and locations
 
-The author page groups repeated institutions and numbers multiple affiliations. Click a top-level institution, city or region, or country. Departments, other locality details and postal codes stay plain text.
+The author page groups repeated institutions and numbers multiple affiliations. A building outline marks cities, including those before a state or region. Click the institution, city, region or country to browse related records. Departments and postal codes stay plain text.
 
 - **Institution** shows its website when available, locations from the recorded affiliations, scholars and papers. Websites come from supplied links, a known local site or a unique registry match, never a guessed domain.
 - **Location** links a city or region to its country, local institutions, scholars and papers. Select a name to visit that page. **Back** retraces the same path.

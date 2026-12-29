@@ -6,7 +6,7 @@ import { Script } from 'node:vm';
 const source=readFileSync(new URL('../paperTrail.user.js',import.meta.url),'utf8');
 const api=new Script(source.replace('init().catch(() => {});', `return {
   collapseByline, reconcileByline, mergeByline, person, validOrcid, resolveCredits, authorIndex,
-  affiliationView, authorUnits, directoryPlaces, displayName, bylineKey, metaByline,
+  affiliationView, authorUnits, directoryPlaces, displayName, bylineKey, metaByline, authorSummary, libraryDirectory,
   use(rows) { syncRecords(rows,true); }, addMeta(values) { metaSnapshot=values; },
 };`)).runInNewContext({URL,location:new URL('https://journal.example/article/a')});
 const ids=['0000-0000-0000-001X','0000-0000-0000-0028'];
@@ -178,4 +178,50 @@ test('verified bilingual aliases repair only the complete bare alternating list,
   assert.deepEqual(roster(merge(old)),roster(incoming));
   assert.equal(merge(old.slice(0,3)).length,3);
   assert.equal(merge(old.map((p,i)=>i===1?author(p.name,0):p)).length,4);
+});
+
+const sourceRow=(key,person)=>({key,title:'Paper '+key,visitCount:1,lastSeenAt:'2025-01-0'+key,authorDetails:[person]});
+test('profile projection is independent of visit order and preserves original addresses and article roles',()=>{
+  const one=sourceRow('1',{...api.person('A. Example',{orcid:ids[0],affiliations:['River University']}),isCorrespondingAuthor:true});
+  const two=sourceRow('2',{...api.person(names[0],{orcid:ids[0],affiliations:['Department of Earth Sciences, River University, London, UK']}),contribution:'Writing'});
+  const three=sourceRow('3',api.person(names[0],{orcid:ids[0],affiliations:['Water Laboratory, River University, London, UK']}));
+  const saved=structuredClone([one,two,three]);let expected;
+  for(const rows of [[one,two,three],[three,two,one],[two,one,three]]) {
+    const index=api.authorIndex(rows);assert.equal(index.groups.length,1);
+    const {info,units}=api.authorSummary(index.groups[0]);
+    assert.equal(info.name,names[0]);assert.equal(info.contribution,undefined);assert.equal(info.isCorrespondingAuthor,undefined);
+    assert.equal(units.length,1);assert.equal(units[0].unit.name,'River University');
+    assert.equal(units[0].unit.locations[0].name,'London');assert.match(units[0].unit.description,/Earth Sciences.*Water Laboratory/);
+    assert.equal(units[0].evidence.length,3);
+    const view=JSON.stringify([info,units.map(e=>e.unit)]);expected??=view;assert.equal(view,expected);
+    const [entry]=api.libraryDirectory(rows,'author','en');assert.equal(entry.label,names[0]);assert.equal(entry.lastSeenAt,three.lastSeenAt);
+  }
+  assert.deepEqual(structuredClone([one,two,three]),saved);
+});
+
+test('an incomplete school label cannot choose between two campuses or two different people',()=>{
+  const rows=['River University','River University, London, UK','River University, Toronto, Canada'].map((aff,i)=>
+    sourceRow(String(i+1),api.person(names[0],{orcid:ids[0],affiliations:[aff]})));
+  const other=sourceRow('4',api.person(names[0],{affiliations:['River University, London, UK']}));
+  const index=api.authorIndex([...rows,other]);assert.equal(index.groups.length,2);
+  const {units}=api.authorSummary(index.byPaper.get('1')[0].group);
+  assert.equal(units.length,3);assert.ok(units.every(e=>e.evidence.length===1));
+});
+
+test('two competing email bridges are rejected together regardless of paper and email order',()=>{
+  const emails=['a','b'].map(s=>[s,'example.invalid'].join('@'));
+  const one=sourceRow('1',api.person(names[0],{orcid:ids[0],emails:[emails[0]]}));
+  const two=sourceRow('2',api.person(names[0],{orcid:ids[1],emails:[emails[1]]}));
+  for(const list of [emails,[...emails].reverse()]) {
+    const weak=sourceRow('3',api.person(names[0],{emails:list}));
+    for(const order of [[one,weak,two],[two,one,weak],[weak,two,one]])assert.equal(api.authorIndex(order).groups.length,3);
+  }
+});
+
+test('replaying a partial byline never downgrades a full name or reorders previously saved evidence',()=>{
+  const a=api.person(names[0],{orcid:ids[0],affiliations:['River University, London, UK','Ice Institute, Bern, Switzerland']});
+  const b=api.person('A. Example',{orcid:ids[0],affiliations:['Ice Institute, Bern, Switzerland']});
+  const merge=(list,x)=>api.mergeByline({authorDetails:list},{authorDetails:[x]});
+  const once=merge([a],b);assert.equal(once[0].name,a.name);
+  assert.deepEqual(merge(merge(once,a),b),once);
 });

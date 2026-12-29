@@ -8,10 +8,14 @@ const source = readFileSync('paperTrail.user.js', 'utf8');
 const library = 'https://github.com/robots.txt#paper-trail-library';
 const types = [{itemType: 'journalArticle'}];
 
-function page(t, url, locale, scope = 'personal') {
+function page(t, url, locale, scope = 'personal', rows = []) {
   const w = new JSDOM('<title>Demo</title><body></body>', { url, runScripts:'outside-only', pretendToBeVisual:true }).window;
   t.after(() => w.close());
   const store = new Map([['paperTrail.language', locale], ['paperTrail.zoteroScope', scope]]);
+  if (rows.length) {
+    store.set(source.match(/const STORAGE_KEY = '([^']+)'/)[1], structuredClone(rows));
+    store.set('paperTrail.onlineLogos',false);
+  }
   const requests = [];
   let root;
   const attach = w.Element.prototype.attachShadow;
@@ -42,12 +46,13 @@ function page(t, url, locale, scope = 'personal') {
     requests.at(-1).onload({status, response});
     await pending;
   };
-  return { q, requests, choose, reply, api };
+  return { q, requests, choose, reply, api, root, w };
 }
 
 test('library: show the connection, retry without a paper, translate and cancel when turned off', async t => {
   const {q, requests, choose, reply, api} = page(t, library, 'zh');
   const indicator = q('.zotero-indicator'), status = q('.zotero-status'), retry = status.querySelector('button');
+  assert.equal(q('#zotero-setting input[type="file"]'), null);
   assert.equal(indicator.dataset.state, 'checking');
   assert.equal(retry.disabled, true);
   await reply(types);
@@ -88,11 +93,14 @@ test('article: an exact match alone shows the red Z; no match is still connected
   retry.click(); await reply([{key:'ITEM2345',data:{itemType:'journalArticle', DOI:'10.5555/demo'}}]);
   assert.match(q('#zotero-help').textContent, /saved in Zotero/);
   assert.equal(q('.zotero-link').href, 'zotero://select/library/items/ITEM2345');
-  retry.click(); requests.at(-1).onerror(); await api.pending;
-  assert.equal(q('.zotero-indicator').dataset.state, 'unavailable');
-  assert.equal(q('.zotero-link'), null);
-  assert.match(q('#zotero-help').textContent, /Tampermonkey/);
-  assert.equal(requests.length, 3);
+  for (const failure of ['onerror', 'ontimeout']) {
+    retry.click(); requests.at(-1)[failure](); await api.pending;
+    assert.equal(q('.zotero-indicator').dataset.state, 'unavailable');
+    assert.equal(q('.zotero-link'), null);
+    assert.equal(q('.launcher .button').hasAttribute('data-match'), false);
+    assert.match(q('#zotero-help').textContent, /Tampermonkey/);
+  }
+  assert.equal(requests.length, 4);
 });
 
 test('on an article, test connection does not repeat the search or discard the last exact link', async t=>{
@@ -108,4 +116,41 @@ test('on an article, test connection does not repeat the search or discard the l
     assert.equal(q('.zotero-link').href,'zotero://select/library/items/ITEM2345');
   }
   assert.equal(requests.length,3);choose('zotero','off');assert.ok(probe.hidden);assert.equal(q('.zotero-link'),null);
+});
+
+test('one quiet launcher keeps the shortcut and the header link only for a match',async t=>{
+  const {q,root,w,choose,reply}=page(t,'https://journal.example/article/demo','zh');
+  const indicator=q('.zotero-indicator'),launcher=q('.launcher .button');
+  assert.equal(q('.launcher').children.length,1);assert.equal(q('[data-resize="corner"] svg'),null);
+  assert.equal(root.querySelectorAll('.browse-controls select').length,4);
+  for(const label of root.querySelectorAll('.browse-controls label')) assert.ok(label.title && label.querySelector('svg[aria-hidden=true]'));
+  await reply([{key:'ITEM2345',data:{itemType:'journalArticle',DOI:'10.5555/demo'}}]);
+  assert.equal(q('.zotero-link'),indicator);assert.equal(root.querySelectorAll('a[href^="zotero:"]').length,1);
+  assert.equal(indicator.getAttribute('role'),null);assert.match(indicator.getAttribute('aria-label'),/打开对应条目/);
+  assert.ok(indicator.querySelector('svg'));assert.equal(launcher.dataset.match,'matched');
+  const hits=[];indicator.addEventListener('click',e=>{e.preventDefault();hits.push(indicator.href)});
+  launcher.dispatchEvent(new w.MouseEvent('click',{shiftKey:true}));
+  launcher.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',shiftKey:true}));
+  assert.deepEqual(hits,Array(2).fill('zotero://select/library/items/ITEM2345'));
+  assert.equal(q('.panel').classList.contains('settings-open'),false);
+  choose('zotero','off');assert.equal(launcher.hasAttribute('data-match'),false);assert.ok(!indicator.hasAttribute('href'));
+  assert.equal(indicator.getAttribute('role'),'button');indicator.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
+  assert.ok(q('.panel').classList.contains('settings-open'));
+});
+
+test('author evidence and visit logs can be open together while navigating city links and returning',async t=>{
+  const rows=['demo','other'].map((code,i)=>({key:`doi:10.5555/${code}`,doi:`10.5555/${code}`,title:'Paper '+i,
+    visitCount:2,firstSeenAt:'2025-01-01T00:00:00Z',lastSeenAt:'2025-01-02T00:00:00Z',openTimes:['2025-01-01T00:00:00Z','2025-01-02T00:00:00Z'],
+    authors:['Alex Sample'],authorDetails:[{name:'Alex Sample',orcid:'0000-0000-0000-001X',affiliations:
+      (i?['Physics Laboratory']:['Test Laboratory','Geology Laboratory']).map(s=>`${s}, River University, London, UK`)}]}));
+  const {q,w,root}=page(t,'https://journal.example/article/demo','en','off',rows);
+  q('.author-button').click();
+  const sources=q('.unit-evidence');assert.ok(sources);sources.open=true;sources.dispatchEvent(new w.Event('toggle'));
+  assert.equal(sources.querySelectorAll('p').length,2);assert.match(sources.textContent,/Test Laboratory/);assert.match(sources.textContent,/Geology Laboratory/);
+  const log=q('details.visit-log');log.open=true;
+  assert.equal(root.querySelectorAll('[data-kind=country] .city-icon').length,0);
+  q('[data-kind=city] .city-icon svg').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
+  assert.equal(q('.venue-summary h2').textContent,'London');assert.ok(q('.venue-summary .city-icon svg'));
+  q('.author-back').click();assert.ok(q('.unit-evidence').open);assert.ok(q('details.visit-log').open);
+  assert.equal(root.activeElement.dataset.kind,'city');
 });

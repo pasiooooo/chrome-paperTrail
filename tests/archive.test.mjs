@@ -116,7 +116,8 @@ test('linked profile visits enrich only one identity across Scholar, ORCID, Rese
   assert.equal(store.rows.length,2);assert.equal(store.rows[0].visitCount,1);
   const [a,b] = store.rows.map(r=>r.authorDetails[0]);
   assert.equal(a.sources.length,4);assert.equal(a.orcid,primary);assert.deepEqual(a.aliases,['艾示例']);
-  assert.deepEqual(a.affiliations,['River Lab']);assert.deepEqual(b.roles,[]);assert.deepEqual(b.links,[]);
+  assert.deepEqual(a.profileAffiliations,['River Lab']);assert.deepEqual(a.affiliations,[]);
+  assert.deepEqual(b.roles,[]);assert.deepEqual(b.links,[]);assert.equal(b.profileAffiliations,undefined);
 });
 
 test('name alone cannot attach a profile; email plus full name can; a conflicting ORCID blocks it', async () => {

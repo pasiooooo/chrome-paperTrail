@@ -1,5 +1,6 @@
 # Changelog
 
+[0.16.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.16.0
 [0.15.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.15.0
 [0.14.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.14.0
 [0.13.2]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.13.2
@@ -25,6 +26,28 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.16.0] - 2026-12-29
+
+### English
+
+Paper Trail now keeps just one small river icon on the page, even when Zotero finds the paper. Update the existing userscript and reload open tabs. No new permissions or history migration are required.
+
+#### Improved
+
+- A dot on the river icon indicates a match through Zotero Desktop’s local API. `Shift`-click the icon or press `Shift+Enter` when focused to open the item. The header **Z** opens the item or, without a match, the settings. Full connection details remain in settings.
+- Borderless filters keep their native keyboard controls. The unmarked upper-left corner still resizes the panel. First and corresponding authors stand out on the current paper, and a skyline icon distinguishes cities from regions and countries.
+- Author summaries prefer fuller names and combine compatible addresses only when the location is unambiguous. Expand **As published** to see each paper’s original byline details. Conflicting identities and campuses stay separate, and newly collected profile affiliations do not overwrite paper affiliations.
+
+### 简体中文
+
+即使 Zotero 已匹配当前论文，网页上也只保留一个小河流图标。原位更新脚本并刷新已打开的标签页即可，无需新增权限或迁移阅读历史。
+
+#### 改进
+
+- 河流图标上的圆点表示 Zotero 桌面端本地 API 已匹配当前论文。按住 `Shift` 单击图标，或聚焦后按 `Shift+Enter`，即可打开条目。面板顶部的 **Z** 在匹配时打开条目，未匹配时打开设置。完整连接状态保留在设置中。
+- 顶部筛选栏去掉常驻边框，保留原生键盘操作。左上角不再显示调整标记，仍可拖动调整面板大小。当前论文的一作和通讯作者更醒目，城市名称旁增加楼宇图标，便于与地区和国家区分。
+- 作者汇总优先显示更完整的姓名，仅在地点能唯一对应时合并兼容的地址。展开“署名原文”可逐篇核对。身份或校区有冲突时分开显示，新采集的个人主页单位不覆盖论文署名单位。
 
 ## [0.15.0] - 2026-12-29
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.15.0
+// @version      0.16.0
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
@@ -474,7 +474,7 @@
     return cleanText(name).normalize('NFKC').toLowerCase().replace(/^([^,]+),\s*([^,]+)$/, '$2 $1');
   }
 
-  const personFields = ['aliases', 'emails', 'affiliations', 'affiliationDetails', 'links', 'roles', 'subjects', 'sources'];
+  const personFields = ['aliases', 'emails', 'affiliations', 'affiliationDetails', 'profileAffiliations', 'links', 'roles', 'subjects', 'sources'];
 
   // Keep the original affiliation string for exports and old histories. Only
   // separate address components when the source marks them or supplies a clear suffix.
@@ -1031,6 +1031,7 @@
   function person(name, data = {}) {
     const out = { name: cleanText(name) };
     for (const field of personFields) {
+      if (field === 'profileAffiliations' && !data[field]?.length) continue;
       if (field === 'affiliationDetails') {
         out[field] = uniqueAffiliations(data[field]);
         continue;
@@ -2245,7 +2246,12 @@
       if (index === undefined) {
         if (!names.has(key) || (p.orcid && !existing.some((q) => q.orcid === p.orcid))) order.push(existing.push(p) - 1);
       } else if (!identityConflict([existing[index], p])) {
-        existing[index] = sameByline([p, existing[index]], index);
+        // Keep existing evidence in order on a partial re-read. The article's
+        // own revised contribution remains authoritative when explicitly given.
+        const prior = existing[index];
+        const parts = nameQuality(p.name) > nameQuality(prior.name) ? [p, prior] : [prior, p];
+        existing[index] = sameByline(parts, index);
+        if (p.contribution) existing[index].contribution = p.contribution;
         order.push(index);
       }
     }
@@ -2259,6 +2265,21 @@
       const author = existing[id];
       return signedAuthor(author, i, contacts ? Boolean(incoming[i].isCorrespondingAuthor) : author.isCorrespondingAuthor,
         shared ? Boolean(incoming[i].isCoFirstAuthor) : author.isCoFirstAuthor);
+    });
+  }
+
+  function nameQuality(name) {
+    const normalized = nameKey(name);
+    const initials = normalized.split(/\s+/).filter((s) => /^\p{L}\.?$/u.test(s)).length;
+    return normalized.replace(/[^\p{L}]/gu, '').length - initials * 100;
+  }
+
+  function preferredByline(refs) {
+    return refs.reduce((best, ref) => {
+      const score = nameQuality(ref.author.name) - nameQuality(best.author.name);
+      if (score) return score > 0 ? ref : best;
+      if (ref.author.name !== best.author.name) return ref.author.name < best.author.name ? ref : best;
+      return ref.row.key < best.row.key ? ref : best;
     });
   }
 
@@ -2286,15 +2307,80 @@
       byPaper.set(row.key, slots);
     }
     const rank = (k) => k.startsWith('orcid:') ? 0 : k.startsWith('mail:') ? 2 : 1;
-    for (const key of [...buckets.keys()].sort((a, b) => rank(a) - rank(b))) {
-      const groups = [...new Set(buckets.get(key).map((ref) => ref.group))];
-      if (groups.length < 2) continue;
-      const all = groups.flatMap((g) => g.refs);
-      if (new Set(all.map((r) => r.row.key)).size !== all.length || identityConflict(all.map((r) => r.author))) continue;
-      const merged = { refs: all };
-      for (const ref of all) ref.group = merged;
+    // Evaluate all bridges of one strength together. An ambiguous intermediary
+    // must not attach to whichever conflicting ORCID happened to load first.
+    for (const depth of [0, 1, 2]) {
+      const edges = new Map();
+      for (const [key, members] of buckets) {
+        if (members.length < 2 || rank(key) !== depth) continue;
+        const first = members[0].group;
+        for (const { group } of members) {
+          if (group === first) continue;
+          if (!edges.has(first)) edges.set(first, new Set());
+          if (!edges.has(group)) edges.set(group, new Set());
+          edges.get(first).add(group);
+          edges.get(group).add(first);
+        }
+      }
+      const seen = new Set();
+      for (const start of edges.keys()) {
+        if (seen.has(start)) continue;
+        const component = new Set([start]), all = [];
+        for (const group of component) {
+          seen.add(group);
+          all.push(...group.refs);
+          for (const next of edges.get(group)) component.add(next);
+        }
+        if (new Set(all.map((r) => r.row.key)).size !== all.length || identityConflict(all.map((r) => r.author))) continue;
+        const merged = { refs: all };
+        for (const ref of all) ref.group = merged;
+      }
     }
-    return { byPaper, buckets, groups: [...new Set(refs.map((r) => r.group))] };
+    const groups = [...new Set(refs.map((r) => r.group))];
+    for (const group of groups) group.lead = preferredByline(group.refs);
+    return { byPaper, buckets, groups };
+  }
+
+  // A profile is a read-only projection of one confirmed identity. An incomplete
+  // address can refine to one more specific site, never bridge two campuses.
+  function profileUnits(refs) {
+    const schools = new Map();
+    for (const ref of refs) {
+      for (const unit of authorUnits(ref.author)) {
+        const name = institutionKey(unit.name, unitCountry(unit));
+        const place = Object.fromEntries(directoryPlaces(unit).map((p) => [p.kind, cityKey(placeLabel(p, unit))]));
+        const parts = [unitCountry(unit), place.region, place.city, unit.postal].map((s) => s || '');
+        if (!schools.has(name)) schools.set(name, new Map());
+        const sites = schools.get(name), id = JSON.stringify(parts);
+        if (!sites.has(id)) sites.set(id, { parts, entries: [] });
+        sites.get(id).entries.push({ ref, unit });
+      }
+    }
+    const out = [];
+    for (const sites of schools.values()) {
+      const richer = (a, b) => a !== b && a.parts.every((v, i) => !v || v === b.parts[i]);
+      const entries = [...sites.values()];
+      const full = entries.filter((a) => !entries.some((b) => richer(a, b)));
+      for (const entry of entries) {
+        const choices = full.filter((site) => richer(entry, site));
+        if (choices.length === 1) choices[0].entries.push(...entry.entries);
+        else if (!full.includes(entry)) full.push(entry);
+      }
+      for (const site of full) {
+        const evidence = site.entries;
+        const unit = { ...evidence[0].unit };
+        unit.description = unique(evidence.flatMap(({unit: u}) => (u.description || '').split(' · '))).sort().join(' · ');
+        unit.url ||= evidence.find(({unit: u}) => u.url)?.unit.url || '';
+        out.push({ unit, evidence });
+      }
+    }
+    return out;
+  }
+
+  function authorSummary(group) {
+    const refs = [...group.refs].sort((a,b) => a.row.key < b.row.key ? -1 : a.row.key > b.row.key ? 1 : 0);
+    const info = combinePeople([group.lead, ...refs.filter((r) => r !== group.lead)].map((r) => r.author));
+    return { info, units: profileUnits(refs) };
   }
 
   function profileSite() {
@@ -2392,9 +2478,12 @@
     const refs = profileMatches(profile);
     matchedProfile = refs.length ? profile : null;
     if (!refs.length) return false;
+    // A current profile is not evidence that an older paper carried that address.
+    const personal = { ...profile, affiliations: [], affiliationDetails: [],
+      profileAffiliations: unique([...values(profile.affiliations), ...values(profile.affiliationDetails).map((u) => u.raw)]) };
     const edited = [];
     for (const { row, index, author } of refs) {
-      const updated = signedAuthor(combinePeople([author, profile]), index, author.isCorrespondingAuthor, author.isCoFirstAuthor);
+      const updated = signedAuthor(combinePeople([author, personal]), index, author.isCorrespondingAuthor, author.isCoFirstAuthor);
       if (author.contribution) updated.contribution = author.contribution;
       if (JSON.stringify(author) === JSON.stringify(updated)) continue;
       row.authorDetails = displayAuthors(row).slice();
@@ -2779,6 +2868,7 @@
       appearance: 'Appearance', light: 'Light', dark: 'Dark', onlineIcons: 'Online school icons', enabled: 'On', disabled: 'Off',
       zoteroScope: 'Zotero lookup', zoteroPersonal: 'My Library', zoteroGroups: 'My Library and groups', zoteroOff: 'Off',
       zoteroOpen: 'Saved in Zotero · Open item', zoteroRefresh: 'Check now',
+      quickZotero: 'Shift+click or Shift+Enter to open the matched Zotero item.',
       zoteroTest: 'Test connection', zoteroChecked: 'Last checked',
       zoteroStates: { idle: 'Zotero not checked', checking: 'Checking Zotero…', connected: 'Zotero connected',
         unavailable: 'Zotero not connected', denied: 'Zotero access denied', off: 'Zotero lookup off', unsupported: 'Zotero unavailable' },
@@ -2823,7 +2913,7 @@
         original: 'Original affiliations', raw: 'Address as recorded', urls: 'Source URLs', journalUrl: 'Journal URL', publisherUrl: 'Publisher URL',
         first: 'Is first author', shared: 'Is co-first author', corresponding: 'Is corresponding author',
         yes: 'Yes', no: 'No' },
-      sort: 'Sort by', group: 'Group by', none: 'None', recent: 'Last opened', count: 'Open count',
+      sort: 'Sort by', group: 'Group by', none: 'No grouping', recent: 'Last opened', count: 'Open count',
       processing: 'Time to acceptance', duration: 'Received to accepted', timeline: 'Publication timeline',
       days: (n) => n === 1 ? '1 day' : `${n} days`, earlier: 'Earlier', knownVisits: (n) => n === 1 ? '1 timestamp available' : `${n} timestamps available`,
       journal: 'Journal', year: 'Publication year', publisher: 'Publisher', author: 'Author',
@@ -2838,6 +2928,7 @@
       visits: (n) => n === 1 ? 'Opened once' : `Opened ${n} times`, paperCount: (n) => n === 1 ? '1 paper' : `${n} papers`,
       saved: 'Saved: ', languageError: 'Could not save your language preference.', storageError: 'Could not update history. Check storage and retry.',
       aliases: 'Also listed as', affiliations: 'Affiliations', roles: 'Position', subjects: 'Research topics',
+      addressEvidence: (n) => `As published · ${n === 1 ? '1 paper' : n + ' papers'}`, profileAffiliations: 'Listed on profile',
       contribution: 'Contribution to this paper',
       institution: 'Institution', location: 'Location', institutions: 'Institutions', locations: 'Locations',
       campus: 'Location', scholars: 'Scholars in your history', official: 'Official website', siteMissing: 'Not available', country: 'Country',
@@ -2868,6 +2959,7 @@
       },
       zoteroScope: 'Zotero 核对', zoteroPersonal: '个人库', zoteroGroups: '个人库和群组库', zoteroOff: '关闭',
       zoteroOpen: '已存入 Zotero · 打开对应条目', zoteroRefresh: '立即核对',
+      quickZotero: '按住 Shift 单击或按 Shift+Enter 打开匹配的 Zotero 条目。',
       zoteroTest: '检测连接', zoteroChecked: '上次检测',
       zoteroStates: { idle: 'Zotero 待检测', checking: '正在检测 Zotero…', connected: 'Zotero 已连接',
         unavailable: 'Zotero 未连接', denied: 'Zotero 访问受限', off: 'Zotero 核对已关闭', unsupported: 'Zotero 不可用' },
@@ -2911,6 +3003,7 @@
       visits: (n) => `打开 ${n} 次`, paperCount: (n) => `${n} 篇论文`,
       saved: '已记录：', languageError: '无法保存语言偏好。', storageError: '无法更新历史记录，请检查存储后重试。',
       aliases: '其他署名', affiliations: '单位', roles: '职务', subjects: '研究方向',
+      addressEvidence: (n) => `署名原文 · ${n} 篇论文`, profileAffiliations: '个人主页所列单位',
       contribution: '本文贡献',
       institution: '单位', location: '地点', institutions: '当地单位', locations: '所在地',
       campus: '所在地', scholars: '已记录学者', official: '官网', siteMissing: '暂无可靠网址', country: '国家',
@@ -3623,7 +3716,7 @@
         const slots = index.byPaper.get(row.key);
         if (!slots.length && role === 'all') add('', '', row);
         for (const slot of slots) {
-          if (hasRole(slot.author, slot.index, role)) add(slot.group, slot.group.refs[0].author.name, row);
+          if (hasRole(slot.author, slot.index, role)) add(slot.group, slot.group.lead.author.name, row);
         }
       } else {
         const label = mode === 'year' ? String(row.publishedDate || '').match(/^\d{4}/)?.[0] : cleanText(row[mode]);
@@ -4109,11 +4202,12 @@
       if (row.lastSeenAt > entry.lastSeenAt) entry.lastSeenAt = row.lastSeenAt;
     };
     if (type === 'author') {
-      for (const { refs } of authorIndex(rows).groups) {
-        const { author, row, index } = refs[0];
-        const unit = authorUnits(author)[0];
-        const caption = unit ? displayName('institution', unit.name, locale, affiliationTarget(unit)) : row.title;
-        entries.set(refs, { label: author.name, row, index, caption, count: refs.length, lastSeenAt: row.lastSeenAt || '',
+      for (const group of authorIndex(rows).groups) {
+        const { refs, lead: { author, row, index } } = group;
+        const units = refs.length === 1 ? authorUnits(author) : profileUnits([...refs].sort((a,b) => a.row.key.localeCompare(b.row.key))).map((s) => s.unit);
+        const caption = unique(units.map((u) => displayName('institution', u.name, locale, affiliationTarget(u)))).join(' · ') || row.title;
+        const lastSeenAt = refs.reduce((last, r) => r.row.lastSeenAt > last ? r.row.lastSeenAt : last, '');
+        entries.set(refs, { label: author.name, row, index, caption, count: refs.length, lastSeenAt,
           aliases: unique(refs.flatMap((ref) => [ref.author.name, ...values(ref.author.aliases)])).join(' ') });
       }
     } else {
@@ -4155,6 +4249,10 @@
     author: 'M15.5 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM5 20v-1a7 5 0 0 1 14 0v1',
     institution: 'M2 9l10-6 10 6H2ZM5 12v6m5-6v6m4-6v6m5-6v6M3 21h18',
     location: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+    city: 'M2 21h20M4 21V8h6m0 13V3h7v18m0-10h4v10M7 11v1m0 3v1m6-9h1m-1 4h1m-1 4h1m-1 6v-3h1v3',
+    sort: 'M3 6h12M3 12h9M3 18h6m9-13v14m-3-3 3 3 3-3',
+    order: 'M7 4v16m-4-12 4-4 4 4m6 12V4m-4 12 4 4 4-4',
+    group: 'm3 7 9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4',
     journal: 'M4 4h16v16H4zM8 4v16M11 9h6m-6 4h4',
     publisher: 'M4 20V4m5 16V4m4 1 4-1 4 15-4 1z',
     search: 'M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM16 16l5 5',
@@ -4171,10 +4269,10 @@
       height: size.height == null ? null : within(size.height, 340, maxHeight) };
   }
 
+  const launcherSize = 32;
   function launcherPosition(width, height, point) {
-    const x = within(point?.x ?? width - 60, 8, Math.max(8, width - 50));
-    const y = within(point?.y ?? height - 60, 8, Math.max(8, height - 50));
-    return { x, y, flip: x < 52 };
+    const limit = (value, extent) => within(value, 6, Math.max(6, extent - launcherSize - 6));
+    return { x: limit(point?.x ?? width - launcherSize - 6, width), y: limit(point?.y ?? height - launcherSize - 18, height) };
   }
 
   function onPanelDrag(control, start) {
@@ -4216,8 +4314,7 @@
 
     function placeIcon() {
       icon = launcherPosition(viewportWidth, viewportHeight, position);
-      launcher.classList.toggle('flip', icon.flip);
-      launcher.style.transform = `translate3d(${icon.x + 60 - viewportWidth}px, ${icon.y + 60 - viewportHeight}px, 0)`;
+      launcher.style.transform = `translate3d(${icon.x}px, ${icon.y}px, 0)`;
     }
 
     function layout() {
@@ -4302,7 +4399,9 @@
           --control: #273954; --border: #c4d2e2; --hover: #edf5ff; --pressed: #dcecff;
           --link: #095ebb; --strong-link: #164d82; --active: #0755aa; --focus: #0865cc;
           --danger: #ab2938; --danger-bg: #fff1f2; --scroll: #bcccdc;
-          --first: #20558c; --first-bg: #e9f3ff; --corresponding: #126052; --corresponding-bg: #e3f5ef;
+          --first: #103f79; --first-bg: #cbe2ff; --first-edge: #4876ac;
+          --corresponding: #105647; --corresponding-bg: #d7f3ea; --corresponding-edge: #398270;
+          --zotero: #b21f32;
           --toast: #14233b; --toast-text: #fff;
         }
         :host([data-theme="dark"]) {
@@ -4310,8 +4409,10 @@
           --surface: #161e29; --ink: #f0f5fc; --muted: #b5c4d7; --line: #354152;
           --control: #dce6f4; --border: #52647c; --hover: #26364b; --pressed: #31455e;
           --link: #88c2ff; --strong-link: #aacff8; --active: #d0e8ff; --focus: #75bdff;
+          --first: #e3f2ff; --first-bg: #214e78; --first-edge: #87bbea;
+          --corresponding: #b8f6e4; --corresponding-bg: #16463f; --corresponding-edge: #6fc7b2;
+          --zotero: #ff8791;
           --danger: #ff99a4; --danger-bg: #492632; --scroll: #60738d;
-          --first: #b6daff; --first-bg: #203b5b; --corresponding: #96e7d3; --corresponding-bg: #163e39;
           --toast: #e1eafa; --toast-text: #152236;
         }
         * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -4320,12 +4421,14 @@
         button:active { background: var(--pressed); }
         :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
         .launcher, .panel, .toast { position: fixed; z-index: 2147483647; right: 18px; bottom: 18px; }
-        .launcher { width: 42px; height: 42px; }
-        .button { width: 42px; height: 42px; padding: 0; border: 0; border-radius: 30%; background: transparent; box-shadow: 0 3px 12px #0b44833d; cursor: grab; touch-action: none; user-select: none; }
-        .button:active { cursor: grabbing; }
-        .button svg { display: block; width: 100%; height: 100%; pointer-events: none; }
-        .button:hover { filter: brightness(1.06); }
-        .button:active { filter: brightness(.93); }
+        .launcher { inset: 0 auto auto 0; width: ${launcherSize}px; height: ${launcherSize}px; }
+        .button { display: grid; place-items: center; width: 100%; height: 100%; position: relative; padding: 0; border: 0; border-radius: 9px; background: transparent; cursor: grab; touch-action: none; user-select: none; }
+        .button svg { width: 24px; height: 24px; pointer-events: none; opacity: .66; }
+        .button[data-match]::after { content: ''; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border: 1.5px solid var(--surface); border-radius: 50%; background: var(--zotero); pointer-events: none; }
+        .button:focus-visible svg, .button[aria-expanded="true"] svg, .button:active svg { opacity: 1; }
+        .button:active { cursor: grabbing; background: var(--pressed); }
+        @media (hover:hover) and (pointer:fine) { .button:hover svg { opacity: 1; } .button:hover { background: var(--surface); } }
+        .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
         .panel { bottom: 72px; width: min(660px, calc(100vw - 36px)); max-height: min(100vh - 92px, 740px); overflow: auto; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 40px #112c5130; font-size: 14px; line-height: 1.5; }
         .hidden { display: none !important; }
         .header, .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; padding: 12px 18px; }
@@ -4336,9 +4439,7 @@
         [data-resize] { position: absolute; z-index: 2; top: 0; left: 0; user-select: none; touch-action: none; outline-offset: -2px; }
         [data-resize="left"] { height: 100%; width: 8px; cursor: ew-resize; }
         [data-resize="top"] { height: 8px; width: 100%; cursor: ns-resize; }
-        [data-resize="corner"] { width: 22px; height: 22px; cursor: nwse-resize; }
-        [data-resize="corner"] svg { margin: 3px; color: var(--muted); pointer-events: none; }
-        [data-resize="corner"]:hover svg { color: var(--link); }
+        [data-resize="corner"] { width: 16px; height: 16px; cursor: nwse-resize; }
         :host([data-library]) :is([data-resize], .launcher) { display: none; }
         :is(.list, .settings-page) { overscroll-behavior: contain; min-height: 88px; }
         .header strong { margin-right: auto; font-size: 17px; min-width: 0; }
@@ -4361,28 +4462,29 @@
         .meta { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.65; font-variant-numeric: tabular-nums; white-space: pre-line; }
         .empty { padding: 30px 8px; color: var(--muted); text-align: center; }
         .toast { --offset: 72px; right: var(--offset); max-width: min(420px, 100vw - var(--offset) - 18px); padding: 10px 14px; border-radius: 10px; background: var(--toast); color: var(--toast-text); box-shadow: 0 4px 16px #10264230; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; pointer-events: none; }
-        .zotero-link { display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none; background: var(--surface); border-radius: 8px; text-decoration: none; }
-        .zotero-link svg { width: 22px; height: 22px; }
-        .zotero-link:hover { background: var(--hover); }
-        .zotero-floating { position: absolute; right: 50px; top: 3px; width: 36px; height: 36px; border-radius: 11px; border: 1px solid var(--line); box-shadow: 0 2px 8px #10264226; }
-        .launcher.flip .zotero-floating { right: auto; left: 50px; }
-        .launcher:has(.zotero-floating) ~ .toast { --offset: 116px; }
         .panel:not(.hidden) ~ .toast { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .zotero-state { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-weight: 600; }
         .zotero-state::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
         .zotero-state[data-state="connected"] { color: var(--corresponding); }
         .zotero-state[data-state="checking"] { color: var(--link); }
         .zotero-state:is([data-state="denied"], [data-state="unavailable"], [data-state="unsupported"]) { color: var(--danger); }
-        .zotero-indicator { border-color: transparent; padding-inline: 7px; font-size: 13px; white-space: nowrap; }
+        .zotero-indicator { display: grid; place-items: center; position: relative; width: 32px; height: 32px; flex: none; border-radius: 7px; text-decoration: none; color: var(--muted); cursor: pointer; }
+        .zotero-indicator svg { display: block; width: 18px; height: 18px; }
+        .zotero-indicator::after { content: ''; position: absolute; right: 3px; bottom: 3px; width: 6px; height: 6px; border: 1px solid var(--surface); border-radius: 50%; background: currentColor; }
+        .zotero-indicator[data-state="connected"] { color: var(--corresponding); }
+        .zotero-indicator[data-state="checking"]::after { background: transparent; border-color: var(--link); }
+        .zotero-indicator:is([data-state="denied"], [data-state="unavailable"], [data-state="unsupported"])::after { background: var(--danger); }
+        .zotero-indicator[data-state="off"]::after { width: 22px; height: 2px; top: 14px; left: 4px; border-radius: 2px; transform: rotate(-45deg); }
+        .zotero-indicator.zotero-link { color: var(--zotero); }
+        .zotero-indicator.zotero-link[data-state="connected"]::after { background: var(--corresponding); }
+        .zotero-indicator:is(:hover, :focus-visible) { background: var(--hover); text-decoration: none; }
+        .zotero-indicator:active { background: var(--pressed); }
         .settings-open .zotero-indicator { display: none; }
         .zotero-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; flex-basis: 100%; font-weight: 400; }
         .zotero-status [role="status"] { display: flex; flex: 1 1 190px; align-items: baseline; flex-wrap: wrap; gap: 3px 12px; }
         .zotero-status time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
         #zotero-help { flex-basis: 100%; color: var(--muted); font-size: 13px; line-height: 1.5; }
         .zotero-status button:disabled { opacity: .6; cursor: default; }
-        @container panel (max-width: 445px) {
-          :host(:not([data-library])) .zotero-indicator { order: 1; flex-basis: 100%; padding-inline: 0; }
-        }
         .dav-setting { gap: 10px 16px; }
         .dav-config { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; flex-basis: 100%; min-width: 0; }
         .dav-config label { display: grid; gap: 4px; min-width: 0; font-size: 13px; font-weight: 500; }
@@ -4395,14 +4497,16 @@
         .dav-status.failed { color: var(--danger); }
         .dav-library-link { color: var(--link); font-size: 13px; }
         .dav-folder { overflow-wrap: anywhere; }
-        .browse-controls { display: grid; grid-template-columns: 1.2fr .86fr 1.06fr 1.3fr; gap: 10px; padding: 0 18px 14px; border-bottom: 1px solid var(--line); flex: none; }
+        .browse-controls { display: grid; grid-template-columns: 1.18fr .95fr 1.12fr 1.4fr; gap: 4px; padding: 0 14px 8px; border-bottom: 1px solid var(--line); flex: none; }
         .browse-controls:has(label.hidden) { grid-template-columns: 1.2fr .9fr 1.3fr; }
-        .browse-controls label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; font-weight: 550; }
-        .browse-controls select { width: 100%; min-width: 0; font-size: 12px; padding-inline: 6px; text-overflow: ellipsis; }
+        .browse-controls label { gap: 2px; min-width: 0; padding-left: 4px; border-radius: 6px; cursor: pointer; }
+        .browse-controls label svg { width: 15px; height: 15px; flex: none; }
+        .browse-controls label:focus-within, .browse-controls label:hover { color: var(--link); background: var(--hover); }
+        .browse-controls select, .index-tools select { background: transparent; min-width: 0; font-size: 12px; padding: 3px 1px; border: 0; color: var(--control); text-overflow: ellipsis; }
+        .browse-controls select { flex: 1; width: 100%; }
+        .browse-controls option, .index-tools option { color: var(--ink); background: var(--surface); }
         .record.current-paper { margin-block: 12px 4px; padding: 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--link) 44%, var(--surface)); background: var(--hover); }
         .current-paper .title { font-size: 16px; font-weight: 700; }
-        .current-paper .zotero-inline { background: transparent; }
-        .current-paper .zotero-inline:hover { background: var(--pressed); }
         .pinned { display: flex; align-items: center; gap: 6px; color: var(--strong-link); font-weight: 700; font-size: 13px; margin-bottom: 6px; }
         .pinned svg { width: 16px; height: 16px; }
         .group-heading { padding: 14px 0 6px; color: var(--muted); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
@@ -4412,10 +4516,10 @@
         .author-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-block: 4px; font-size: 13px; }
         .author-button, .venue-button { min-height: 26px; max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--link); text-align: left; overflow-wrap: anywhere; text-underline-offset: 3px; }
         .author-button:hover, .venue-button:hover { background: transparent; }
-        .author-button.first, .author-button.corresponding { padding: 2px 6px; border-radius: 5px; font-weight: 550; }
-        .author-button.first { color: var(--first); background: var(--first-bg); }
-        .author-button.corresponding { color: var(--corresponding); background: var(--corresponding-bg); }
-        .author-button.first.corresponding { color: var(--ink); background: linear-gradient(110deg, var(--first-bg) 50%, var(--corresponding-bg) 50%); }
+        .author-button.first, .author-button.corresponding { padding: 1px 6px; border-radius: 5px; border: 1px solid; font-weight: 600; }
+        .author-button.first { color: var(--first); background: var(--first-bg); border-color: var(--first-edge); }
+        .author-button.corresponding { color: var(--corresponding); background: var(--corresponding-bg); border-color: var(--corresponding-edge); }
+        .author-button.first.corresponding { color: var(--ink); border-color: var(--first-edge); background: linear-gradient(110deg, var(--first-bg) 50%, var(--corresponding-bg) 50%); }
         .author-button .role { margin-inline-start: 2px; vertical-align: super; font-size: 12px; line-height: 0; color: var(--first); font-weight: 700; }
         .author-button .role.corresponding { color: var(--corresponding); }
         .venue-button { font-weight: 550; color: var(--strong-link); vertical-align: baseline; }
@@ -4456,6 +4560,9 @@
         .unit .venue-button { min-height: 23px; }
         .unit [data-venue="institution"] { font-weight: 650; color: var(--strong-link); font-size: 14px; }
         .unit-description, .unit-address { color: var(--muted); overflow-wrap: anywhere; }
+        .unit-evidence { font-size: 12px; margin-top: 3px; color: var(--muted); }
+        .unit-evidence summary { color: var(--strong-link); }
+        .unit-evidence p { margin: 6px 0; }
         .publication, .visit-log { font-size: 12px; line-height: 1.45; color: var(--muted); font-variant-numeric: tabular-nums; }
         .publication { margin: 8px 0; }
         .publication-head { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; justify-content: space-between; }
@@ -4515,6 +4622,8 @@
         .unit-address .venue-button:hover, .unit [data-venue]:hover { color: var(--active); text-decoration: underline; }
         .unit-crest, .country-flag { display: inline-block; margin-right: 5px; vertical-align: -3px; pointer-events: none; }
         .unit-crest { height: 17px; width: 17px; object-fit: contain; }
+        .city-icon { display: inline-flex; color: var(--muted); margin-inline-end: 4px; vertical-align: -.18em; }
+        .city-icon svg { width: 1.12em; height: 1.12em; }
         .country-flag { vertical-align: 0; }
         .country-flag svg { display: block; width: 19px; height: 11px; outline: 1px solid #15253621; border-radius: 1px; }
         .author-summary b { font-weight: 600; margin-right: 8px; }
@@ -4523,7 +4632,7 @@
         .header strong { overflow-wrap: anywhere; }
         @container panel (max-width: 650px) {
           .dav-config { grid-template-columns: 1fr; }
-          .browse-controls, .browse-controls:has(label.hidden) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+          .browse-controls, .browse-controls:has(label.hidden) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; }
           .browse-controls:has(label.hidden) .role-control { grid-column: 1 / -1; }
         }
         @container panel (max-width: 480px) {
@@ -4563,8 +4672,8 @@
         .library-search input { font-size: 14px; min-width: 0; flex: 1; outline: none; border: none; background: transparent; color: var(--ink); }
         .library-search input::placeholder { color: var(--muted); opacity: 1; }
         .library-search kbd { border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font-size: 11px; }
-        :host([data-library]) .browse-controls, .index-tools { padding: 0 var(--content-pad) 16px; gap: 12px; }
-        :host([data-library]) .browse-controls select, .index-tools select { font-size: 13px; padding-inline: 9px; }
+        :host([data-library]) .browse-controls, .index-tools { padding: 0 var(--content-pad) 10px; gap: 6px; }
+        :host([data-library]) .browse-controls select, .index-tools select { font-size: 13px; }
         .index-tools { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
         .index-tools small { margin-left: auto; font-size: 13px; color: var(--muted); }
         :host([data-library]) .list { flex: 1; padding: 0 var(--content-pad) 48px; counter-reset: entry; }
@@ -4643,13 +4752,13 @@
       <section class="panel hidden" id="history" role="dialog" aria-labelledby="heading">
         <div data-resize="left" role="separator" aria-orientation="vertical"></div>
         <div data-resize="top" role="separator" aria-orientation="horizontal"></div>
-        <div data-resize="corner" role="group"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 10l7-7M5 13l8-8"/></svg></div>
+        <div data-resize="corner" role="group"></div>
         <div class="header">
           <strong id="heading" data-label="heading"></strong>
           <button type="button" class="author-back hidden" data-label="back"></button>
           <strong id="settings-heading" class="settings-only" data-label="settings"></strong>
           <button type="button" class="settings-only settings-back" data-label="previous"></button>
-          <button type="button" class="zotero-indicator zotero-state" aria-controls="settings-page"></button>
+          <a class="zotero-indicator" role="button" tabindex="0" aria-controls="settings-page" rel="noopener noreferrer"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.6"><path d="M4 3.5h12L4 16.5h10"/></svg><span class="sr-only"></span></a>
           <a class="maximize" target="_blank" rel="noopener noreferrer" href="${LIBRARY_URL}">${libraryIcon('maximize')}</a>
           <button type="button" class="settings-button" aria-controls="settings-page"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M10 2h4l.5 2.3 1.2.5 2-1.2 2.7 2.7-1.2 2 .5 1.2L22 10v4l-2.3.5-.5 1.2 1.2 2-2.7 2.7-2-1.2-1.2.5L14 22h-4l-.5-2.3-1.2-.5-2 1.2-2.7-2.7 1.2-2-.5-1.2L2 14v-4l2.3-.5.5-1.2-1.2-2 2.7-2.7 2 1.2 1.2-.5Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
           <button type="button" class="close"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M4 4l10 10M14 4 4 14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
@@ -4689,10 +4798,10 @@
           </div>
         </section>
         <div class="browse-controls">
-          <label><span data-label="sort"></span><select class="sort"><option value="recent" data-label="recent"></option><option value="count" data-label="count"></option><option value="processing" data-label="processing"></option><option value="journal" data-label="journal"></option></select></label>
-          <label><span data-label="order"></span><select class="direction"><option value="desc" data-label="desc"></option><option value="asc" data-label="asc"></option></select></label>
-          <label><span data-label="group"></span><select class="group"><option value="none" data-label="none"></option><option value="year" data-label="year"></option><option value="journal" data-label="journal"></option><option value="publisher" data-label="publisher"></option><option value="author" data-label="author"></option></select></label>
-          <label class="role-control"><span data-label="role"></span><select class="role-filter"><option value="all" data-label="allRoles"></option><option value="first" data-label="first"></option><option value="corresponding" data-label="corresponding"></option><option value="both" data-label="both"></option></select></label>
+          <label>${libraryIcon('sort')}<span class="sr-only" data-label="sort"></span><select class="sort"><option value="recent" data-label="recent"></option><option value="count" data-label="count"></option><option value="processing" data-label="processing"></option><option value="journal" data-label="journal"></option></select></label>
+          <label>${libraryIcon('order')}<span class="sr-only" data-label="order"></span><select class="direction"><option value="desc" data-label="desc"></option><option value="asc" data-label="asc"></option></select></label>
+          <label>${libraryIcon('group')}<span class="sr-only" data-label="group"></span><select class="group"><option value="none" data-label="none"></option><option value="year" data-label="year"></option><option value="journal" data-label="journal"></option><option value="publisher" data-label="publisher"></option><option value="author" data-label="author"></option></select></label>
+          <label class="role-control">${libraryIcon('author')}<span class="sr-only" data-label="role"></span><select class="role-filter"><option value="all" data-label="allRoles"></option><option value="first" data-label="first"></option><option value="corresponding" data-label="corresponding"></option><option value="both" data-label="both"></option></select></label>
         </div>
         <div class="list"></div>
         <div class="actions">
@@ -4787,6 +4896,11 @@
           });
         }
       }
+      if (type === 'location' && kind === 'city') {
+        const icon = el('span', 'city-icon');
+        icon.innerHTML = libraryIcon('city');
+        target.prepend(icon);
+      }
       if (type !== 'location' || kind !== 'country') return;
       const country = countryInfo(label);
       if (country?.name !== label) return;
@@ -4848,34 +4962,15 @@
       if (content) node.textContent = content;
       return node;
     };
-    // Native protocol links require a click. Never open a URI returned by a server.
-    function setZoteroLink(parent, before, floating = false) {
-      const selector = floating ? '.zotero-floating' : '.zotero-inline';
-      let link = parent.querySelector(selector);
-      if (!zoteroCheck?.href || zoteroCheck.recordKey !== trackedRecord?.key || libraryMode) {
-        link?.remove();
-        return;
-      }
-      if (!link) {
-        link = el('a', `zotero-link ${selector.slice(1)}`);
-        link.rel = 'noopener noreferrer';
-        link.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="5" fill="#cc2936"/><path fill="white" d="M5.7 5.1h12.6V8L10 16.1h8.3v2.8H5.7v-2.8L14 7.9H5.7z"/></svg>';
-        parent.insertBefore(link, before);
-      }
-      link.href = zoteroCheck.href;
-      link.title = text.zoteroOpen;
-      link.setAttribute('aria-label', text.zoteroOpen);
-    }
 
     function syncZotero() {
       const state = zoteroConnection(zoteroChoice.value);
       const disabled = state === 'off' || state === 'unsupported';
       const result = disabled ? null : zoteroCheck;
       const label = text.zoteroStates[state];
-      for (const node of [zoteroIndicator, zoteroStatus.querySelector('.zotero-state')]) {
-        node.dataset.state = state;
-        node.textContent = label;
-      }
+      const status = zoteroStatus.querySelector('.zotero-state');
+      status.dataset.state = zoteroIndicator.dataset.state = state;
+      status.textContent = zoteroIndicator.querySelector('.sr-only').textContent = label;
       const checkedAt = result?.probe?.checkedAt || result?.checkedAt;
       const stamp = checkedAt && new Date(checkedAt);
       zoteroTime.hidden = !stamp;
@@ -4885,19 +4980,31 @@
       const help = result?.probe && (state !== 'connected' || !['matched', 'missing', 'incomplete'].includes(result.status))
         ? state : result?.status || state;
       zoteroHelp.textContent = text.zoteroHelp[help];
-      zoteroIndicator.title = [label, zoteroHelp.textContent, zoteroTime.textContent].filter(Boolean).join(' · ');
-      zoteroIndicator.setAttribute('aria-label', `${label} · ${text.settings}`);
+      // One fixed-size control: an item link on a match, otherwise a settings button.
+      const href = !libraryMode && result?.recordKey === trackedRecord?.key && result?.href;
+      zoteroIndicator.classList.toggle('zotero-link', Boolean(href));
+      if (href) {
+        zoteroIndicator.href = href;
+        zoteroIndicator.removeAttribute('role');
+        zoteroIndicator.removeAttribute('aria-controls');
+        button.dataset.match = result.status;
+      } else {
+        zoteroIndicator.removeAttribute('href');
+        zoteroIndicator.setAttribute('role', 'button');
+        zoteroIndicator.setAttribute('aria-controls', 'settings-page');
+        delete button.dataset.match;
+      }
+      const action = href ? text.zoteroOpen : text.settings;
+      zoteroIndicator.title = [label, action, zoteroTime.textContent].filter(Boolean).join(' · ');
+      zoteroIndicator.setAttribute('aria-label', `${label} · ${action}`);
+      const hint = [href && text.quickZotero, text.moveIcon].filter(Boolean).join(' ');
+      button.title = `${text.open} · ${hint}`;
+      button.setAttribute('aria-description', hint);
       zoteroRefresh.textContent = result?.recordKey ? text.zoteroRefresh : text.zoteroTest;
       zoteroRefresh.hidden = disabled;
       zoteroRefresh.disabled = disabled || state === 'checking';
       zoteroTest.hidden = !result?.recordKey;
       zoteroTest.disabled = disabled || state === 'checking';
-      if (libraryMode) return;
-      setZoteroLink(button.parentElement, button, true);
-      for (const pin of list.querySelectorAll('.record .pinned')) {
-        const line = pin.parentElement.querySelector('.title-line');
-        setZoteroLink(line, line.querySelector('.delete-button'));
-      }
     }
 
     const external = (href, label) => {
@@ -4925,7 +5032,7 @@
       const address = el('div', 'unit-address');
       const area = unit.locations.find((p) => p.kind !== 'country');
       const country = unit.locations.find((p) => p.kind === 'country');
-      if (unit.locality) address.append(displayName('location', unit.locality, text === messages.zh ? 'zh' : 'en', { kind: 'city', country: unitCountry(unit) }), area ? ', ' : '');
+      if (unit.locality) address.append(venueButton('location', unit.locality, { kind: 'city', country: unitCountry(unit) }), area ? ', ' : '');
       if (area) address.append(venueButton('location', placeLabel(area, unit), affiliationTarget(unit, area)));
       if (unit.postal) address.append(` ${unit.postal}`);
       if (country) address.append(address.textContent ? ' · ' : '', venueButton('location', country.name, affiliationTarget(unit, country)));
@@ -5125,7 +5232,6 @@
       remove.setAttribute('aria-label', `${text.delete}: ${row.title || text.untitled}`);
       remove.innerHTML = '<svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M7 5V3h6v2M5 5l1 12h8l1-12M8.5 8v6m3-6v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
       line.append(title, remove);
-      if (trackedRecord?.key === row.key) setZoteroLink(line, remove);
       const byline = el('div', 'author-row');
       const authors = displayAuthors(row);
       const sharedFirst = authors.some((author, i) => i > 0 && hasRole(author, i, 'first'));
@@ -5152,8 +5258,8 @@
       return item;
     };
 
-    const renderProfile = (refs) => {
-      const info = combinePeople(refs.map((ref) => ref.author));
+    const renderProfile = (group) => {
+      const { info, units } = authorSummary(group);
       const summary = el('section', 'author-summary');
       const heading = el('div', 'profile-heading');
       heading.append(el('h2', '', info.name));
@@ -5180,17 +5286,43 @@
         summary.append(line);
       };
       field(text.aliases, info.aliases);
-      const units = authorUnits(info);
       if (units.length) summary.append(el('b', 'meta', text.affiliations));
-      units.forEach((unit, i) => {
+      units.forEach(({unit, evidence}, i) => {
         const block = el('div', units.length > 1 ? 'unit numbered' : 'unit');
         if (units.length > 1) block.append(el('sup', '', String(i + 1)));
         block.append(venueButton('institution', unit.name, affiliationTarget(unit)));
         if (unit.description) block.append(el('div', 'unit-description', unit.description));
         const address = addressLine(unit);
         if (address.textContent) block.append(address);
+        if (group.refs.length > 1) {
+          const sources = el('details', 'unit-evidence');
+          sources.append(el('summary', '', text.addressEvidence(new Set(evidence.map((e) => e.ref.row.key)).size)));
+          const site = JSON.stringify([unitKey(unit), unit.locality, unit.postal, unit.locations.map((p) => p.name)]);
+          const expanded = detail.expandedUnits;
+          const showSources = () => {
+            if (!sources.open) { expanded.delete(site); return; }
+            expanded.add(site);
+            if (sources.childElementCount > 1) return;
+            for (const {ref: {row, author}, unit: original} of evidence) {
+              const note = el('p');
+              note.append(external(paperHref(row), row.title || text.untitled));
+              const raw = values(author.affiliations).flatMap(affiliationEntries).filter((s) => {
+                const candidate = normalizeAffiliation(s);
+                return candidate && unitKey(candidate) === unitKey(original) &&
+                  addressKey(directoryPlaces(candidate).map((p) => placeLabel(p, candidate)).join(' ')) ===
+                  addressKey(directoryPlaces(original).map((p) => placeLabel(p, original)).join(' '));
+              });
+              for (const line of unique([original.raw, ...raw])) note.append(el('br'), line);
+              sources.append(note);
+            }
+          };
+          sources.addEventListener('toggle', showSources);
+          if (expanded.has(site)) { sources.open = true; showSources(); }
+          block.append(sources);
+        }
         summary.append(block);
       });
+      field(text.profileAffiliations, info.profileAffiliations || []);
       for (const key of ['roles', 'subjects']) field(text[key], info[key]);
       if (detail.author.contribution) field(text.contribution, [detail.author.contribution]);
       field(text.emails, info.emails.map((email) => external(`mailto:${email}`, email)));
@@ -5238,7 +5370,7 @@
           next.set(id, node);
         }
         // A directory with more entries has a handler bound to this snapshot.
-        if (cursor === node || (!key && !node.querySelector('.directory-more') && cursor?.isEqualNode(node))) cursor = cursor.nextSibling;
+        if (cursor === node || (!key && !node.querySelector('.directory-more, .unit-evidence') && cursor?.isEqualNode(node))) cursor = cursor.nextSibling;
         else list.insertBefore(node, cursor);
       }
       while (cursor) { const rest = cursor.nextSibling; cursor.remove(); cursor = rest; }
@@ -5440,8 +5572,8 @@
         }
         if (!slot) return goBack();
         const refs = slot.group.refs;
-        detail = { type: 'author', key: slot.row.key, position: slot.index, author: slot.author };
-        nodes.push(renderProfile(refs));
+        detail = { type: 'author', key: slot.row.key, position: slot.index, author: slot.author, expandedUnits: detail.expandedUnits || new Set() };
+        nodes.push(renderProfile(slot.group));
         rows = refs.filter((ref) => hasRole(ref.author, ref.index, roleFilter.value)).map((ref) => ref.row);
       } else if (detail) {
         const affiliation = ['institution', 'location'].includes(detail.type)
@@ -5501,7 +5633,7 @@
         query: search?.value, pane,
         scroll: list.scrollTop, panelScroll: panel.scrollTop, id: item?.dataset.viewId, selector: controlSelector(target),
         focus: focusKey(target), offset: target.getBoundingClientRect().top - list.getBoundingClientRect().top,
-        expanded: new Set(Array.from(list.querySelectorAll('details[open]'), (log) => log.closest('.record').dataset.viewId)) });
+        expanded: new Set(Array.from(list.querySelectorAll('.record details.visit-log[open]'), (log) => log.closest('.record').dataset.viewId)) });
       clearTimeout(searchTimer);
       if (search) search.value = '';
       detail = next;
@@ -5527,7 +5659,7 @@
       if (detail?.type !== state.detail?.type) return;
       let target;
       for (const item of list.querySelectorAll('.record')) {
-        const log = item.querySelector('details');
+        const log = item.querySelector('details.visit-log');
         if (log && state.expanded.has(item.dataset.viewId)) log.open = true;
         if (state.id === item.dataset.viewId) target = item.querySelector(state.selector);
       }
@@ -5702,8 +5834,7 @@
       host.lang = lang;
       direction.setAttribute('aria-label', text.order);
       for (const node of shadow.querySelectorAll('[data-label]')) node.textContent = text[node.dataset.label];
-      button.title = `${text.open} · ${text.moveIcon}`;
-      button.setAttribute('aria-description', text.moveIcon);
+      for (const label of shadow.querySelectorAll('.browse-controls label')) label.title = label.querySelector('[data-label]').textContent;
       button.setAttribute('aria-label', text.open);
       close.title = text.close;
       maximize.title = text.maximize;
@@ -5744,7 +5875,14 @@
     zoteroChoice.addEventListener('change', () => choose(ZOTERO_KEY, zoteroChoice.value));
     zoteroRefresh.addEventListener('click', () => refreshZotero(true, true));
     zoteroTest.addEventListener('click', testZoteroConnection);
+    zoteroIndicator.addEventListener('keydown', (event) => {
+      if (!zoteroIndicator.hasAttribute('href') && ['Enter', ' '].includes(event.key)) {
+        event.preventDefault();
+        zoteroIndicator.click();
+      }
+    });
     zoteroIndicator.addEventListener('click', () => {
+      if (zoteroIndicator.hasAttribute('href')) return;
       openSettings();
       shadow.querySelector('#zotero-setting').scrollIntoView({ block: 'nearest' });
       (zoteroRefresh.disabled ? zoteroChoice : zoteroRefresh).focus({ preventScroll: true });
@@ -5788,7 +5926,15 @@
         return;
       }
     });
-    button.addEventListener('click', () => showPanel(panel.classList.contains('hidden')));
+    button.addEventListener('click', (event) => {
+      if (event.shiftKey && zoteroIndicator.hasAttribute('href')) zoteroIndicator.click();
+      else showPanel(panel.classList.contains('hidden'));
+    });
+    button.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || !event.shiftKey || !zoteroIndicator.hasAttribute('href')) return;
+      event.preventDefault();
+      if (!event.repeat) zoteroIndicator.click();
+    });
     close.addEventListener('click', () => showPanel(false));
     panel.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;

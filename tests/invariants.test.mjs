@@ -271,7 +271,7 @@ test('metadata disclosure is scoped, visible, non-form and at most once per visi
   }
 });
 
-test('panel and paired launcher clamp idempotently within the available viewport', () => {
+test('panel and single compact launcher clamp idempotently within the available viewport', () => {
   for (const [w, h, x, y] of grid([280, 355, 356, 390, 695, 696, 1440], [300, 431, 432, 800],
     [-1, 8, 51, 52, 319, 320, 455, 3000], [-1, 8, 340, 3000])) {
     const size = Object.freeze({ width: x, height: y }), f = api.panelFrame(w, h, size);
@@ -280,11 +280,10 @@ test('panel and paired launcher clamp idempotently within the available viewport
     if (x >= 320 && x <= w - 36) assert.equal(f.width, x);
     if (y >= 340 && y <= h - 92) assert.equal(f.height, y);
     assert.deepEqual(api.panelFrame(w, h, f), f);
-    const pos = api.launcherPosition(w, h, { x, y }), z = pos.flip ? pos.x + 50 : pos.x - 44;
-    assert.ok(pos.x >= 8 && pos.x + 42 <= w - 8 && pos.y >= 8 && pos.y + 42 <= h - 8);
-    assert.ok(z >= 8 && z + 36 <= w - 8);
-    if (x >= 8 && x <= w - 50) assert.equal(pos.x, x);
-    if (y >= 8 && y <= h - 50) assert.equal(pos.y, y);
+    const pos = api.launcherPosition(w, h, { x, y });
+    assert.ok(pos.x >= 6 && pos.x + 32 <= w - 6 && pos.y >= 6 && pos.y + 32 <= h - 6);
+    if (x >= 6 && x <= w - 38) assert.equal(pos.x, x);
+    if (y >= 6 && y <= h - 38) assert.equal(pos.y, y);
     assert.deepEqual(api.launcherPosition(w, h, pos), pos);
   }
 });

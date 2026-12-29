@@ -45,15 +45,13 @@ test('the floating panel clamps to usable bounds without changing the default di
   assert.deepEqual(large,{width:2200,height:1800});
 });
 
-test('the launcher stays on screen and its Zotero link switches sides at the left edge', () => {
+test('one compact launcher stays inside the viewport without reserving a second action', () => {
   for (const width of [320,390,884,1440]) {
     for (const point of [{x:-10,y:-40},{x:55,y:9000},{x:9999,y:400},undefined]) {
-      const {x,y,flip}=api.launcherPosition(width,800,point);
-      const z=flip ? x+50 : x-44;
-      assert.ok(x>=8 && x+42<=width-8 && y>=8 && y+42<=792);
-      assert.ok(z>=8 && z+36<=width-8);
+      const {x,y}=api.launcherPosition(width,800,point);
+      assert.ok(x>=6 && x+32<=width-6 && y>=6 && y+32<=794);
     }
-    assert.deepEqual({...api.launcherPosition(width,800)},{x:width-60,y:740,flip:false});
+    assert.deepEqual({...api.launcherPosition(width,800)},{x:width-38,y:750});
   }
 });
 
