@@ -54,12 +54,13 @@ Tampermonkey’s [Script Sync](https://www.tampermonkey.net/faq.php?locale=en&q=
 ## Zotero lookup
 
 1. Run Zotero Desktop on this computer. In Zotero, enable **Allow other applications on this computer to communicate with Zotero** (local API) under **Settings → Advanced**. If Tampermonkey prompts during an update, allow `127.0.0.1` for this feature and reload the paper tab.
-2. Open a supported article. **Saved** means Paper Trail recorded a visit. Only a red **Z** beside the blue river icon or the pinned title means Zotero returned a match. Click the **Z** to select the item in Zotero. Chrome may ask you to allow opening `zotero://` links. Zotero must be installed as the handler.
-3. After saving a paper in Zotero, return to the article. To bypass the short cache, choose **Gear → Zotero lookup → Check now**. Choose **My Library and groups** to search groups after the personal library, or **Off** to stop checks and remove the links.
+2. Look at the Zotero status at the top of the panel or library. **Zotero connected** means the local API responded, not that the paper is saved. Click the status to see the last check time and retry. In the library, **Test connection** reads only Zotero's built-in item types, even when groups are selected.
+3. On an article, only a red **Z** beside the blue river icon or the pinned title means Zotero returned a match. Click it to select that item. Chrome may ask you to allow opening `zotero://` links. Zotero must be installed as the handler.
+4. After saving a paper in Zotero, return to the article. To bypass the short cache, choose **Gear → Zotero lookup → Check now**. Choose **My Library and groups** to search groups after the personal library, or **Off** to stop both connection checks and lookups and remove the links.
 
 Paper Trail looks for the full DOI first and can also match the normalized canonical or current page URL. A conflicting DOI rules out a URL match. Titles, citations, notes, attachments and deleted items alone never qualify. Only the current article is checked, not the rest of the history or the library tab.
 
-**No red Z?** Check the status under the gear. **No exact match** only applies to the selected libraries and available identifiers. If the search is incomplete, Zotero is unreachable or local access is disabled, the result is unknown. Check the desktop app and its local API setting, then try **Check now** again.
+**No red Z?** If connected, **no exact match** only applies to the selected libraries and identifiers on this page. An incomplete lookup is inconclusive. For **access denied**, check the local API setting. If not connected, start Zotero and check Tampermonkey's permission for `127.0.0.1`. Then retry. Status reflects the last check, not continuous monitoring.
 
 ## Library tab
 

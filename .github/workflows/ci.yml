@@ -29,9 +29,9 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check --no-cache-dir --target "$RUNNER_TEMP/proofs" z3-solver==5.5.0.0
           PYTHONPATH="$RUNNER_TEMP/proofs" python scripts/verify-invariants.py
-      - name: Exercise offline publisher DOM fixtures
+      - name: Exercise offline publisher and Zotero UI fixtures
         run: |
           version='26.1.0'
           npm install --ignore-scripts --no-fund --no-audit --prefix "$RUNNER_TEMP/dom" "jsdom@$version"
-          NODE_PATH="$RUNNER_TEMP/dom/node_modules" node --test scripts/check-publisher-dom.cjs
+          NODE_PATH="$RUNNER_TEMP/dom/node_modules" node --test scripts/check-publisher-dom.cjs scripts/check-zotero-ui.cjs
       - run: node scripts/release-notes.mjs --history

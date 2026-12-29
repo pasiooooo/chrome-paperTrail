@@ -7,6 +7,7 @@ const source = readFileSync(new URL('../paperTrail.user.js', import.meta.url), '
 const hook = new Script(source.replace('init().catch(() => {});', `
   return {
     zoteroTarget, zoteroMatch: (...args) => zoteroMatch(...args).href, refreshZotero, resetZotero,
+    connection: () => zoteroConnection(zoteroScope()),
     current(paper) { currentPaper = paper; trackedRecord = paper; },
     get result() { return zoteroCheck; },
   };
@@ -160,5 +161,62 @@ test('a truncated search is inconclusive and is bounded even without a result co
     assert.equal(requests.length,3);
     assert.equal(api.result.status,'incomplete');
     assert.equal(api.result.href,'');
+  }
+});
+
+const libraryUrl = 'https://github.com/robots.txt#paper-trail-library';
+const types = [{itemType:'journalArticle', localized:'Journal Article'}];
+
+test('the library connection probe is local, metadata-only and independent of paper matches', async () => {
+  for (const scope of ['personal', 'groups']) {
+    const {api, requests, reply} = session(scope, libraryUrl);
+    assert.equal(api.connection(), 'idle');
+    const pending = api.refreshZotero(false, true);
+    assert.equal(api.connection(), 'checking');
+    assert.equal(api.refreshZotero(true, true), pending);
+    assert.equal(requests.length, 1);
+    const {options} = requests[0];
+    assert.equal(options.url, 'http://127.0.0.1:23119/api/itemTypes');
+    assert.equal(options.method, 'GET'); assert.equal(options.anonymous, true);
+    assert.equal(options.redirect, 'error'); assert.equal(options.data, undefined);
+    reply(0, types); await pending;
+    assert.equal(api.connection(), 'connected');
+    assert.equal(api.result.status, 'connected'); assert.equal(api.result.href, '');
+    assert.ok(api.result.checkedAt > 0);
+    await api.refreshZotero(false, true); assert.equal(requests.length, 1);
+    const retry = api.refreshZotero(true, true); requests[1].options.onerror(); await retry;
+    assert.equal(api.connection(), 'unavailable');
+  }
+});
+
+test('no paper, API off, disabled scope, malformed replies and stale probes never claim a match', async () => {
+  for (const [response, extra, expected] of [[types,{status:403},'denied'], [[],{},'unavailable'],
+    [[{title:'unrelated'}],{},'unavailable'], [types,{finalUrl:'https://other.example/'},'unavailable']]) {
+    const {api, reply, requests} = session(); api.current(null);
+    const pending = api.refreshZotero(true, true);
+    assert.equal(requests[0].url.pathname, '/api/itemTypes');
+    reply(0, response, extra); await pending;
+    assert.equal(api.connection(), expected); assert.equal(api.result.href, '');
+  }
+  const off = session('off', libraryUrl), hidden = session('personal', libraryUrl);
+  hidden.document.hidden = true;
+  for (const ctx of [off, hidden]) {
+    await ctx.api.refreshZotero(true, true); assert.equal(ctx.requests.length, 0);
+  }
+  assert.equal(off.api.connection(), 'off');
+  const {api, reply, requests} = session(); api.current(null);
+  const probe = api.refreshZotero(true, true); api.current(paper);
+  const article = api.refreshZotero(); assert.equal(requests[0].aborted, true);
+  reply(1, [], {status:403}); reply(0, types); await Promise.all([probe, article]);
+  assert.equal(api.connection(), 'denied'); assert.equal(api.result.recordKey, paper.key);
+});
+
+test('a normal paper lookup proves connectivity even on a miss or incomplete search, without an extra probe', async () => {
+  for (const [rows, total, status] of [[[item('TEST2345',{DOI:paper.doi})],1,'matched'], [[],0,'missing'], [[],100,'incomplete']]) {
+    const {api, requests, reply} = session(); api.current({key:paper.key,doi:paper.doi});
+    const pending = api.refreshZotero(true, true);
+    reply(0, rows, {responseHeaders:`Total-Results: ${total}`}); await pending;
+    assert.equal(api.result.status, status); assert.equal(api.connection(), 'connected');
+    assert.equal(Boolean(api.result.href), status==='matched'); assert.equal(requests.length, 1);
   }
 });

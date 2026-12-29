@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.13.1
+// @version      0.13.2
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
@@ -2288,8 +2288,8 @@
     // Storage events and publisher DOM updates are independent. Read both on return.
     catchUp();
     scheduleDav(1500);
+    refreshZotero(false, libraryMode);
     if (!libraryMode) {
-      refreshZotero();
       widget?.autoOpen?.();
       scheduleTrack(0);
     }
@@ -2455,10 +2455,16 @@
       appearance: 'Appearance', light: 'Light', dark: 'Dark', onlineIcons: 'Online school icons', enabled: 'On', disabled: 'Off',
       zoteroScope: 'Zotero lookup', zoteroPersonal: 'My Library', zoteroGroups: 'My Library and groups', zoteroOff: 'Off',
       zoteroOpen: 'Saved in Zotero · Open item', zoteroRefresh: 'Check now',
-      zoteroHelp: 'Read-only on this computer. Keep Zotero open and enable the local API in Settings → Advanced.',
-      zoteroStates: { idle: 'Open a paper to check it.', checking: 'Checking Zotero…', matched: 'Saved in Zotero',
-        missing: 'No exact match in the selected libraries.', unavailable: 'Cannot reach Zotero on this computer.',
-        denied: 'Enable the local API in Zotero.', incomplete: 'Search incomplete. Try again.' },
+      zoteroTest: 'Test connection', zoteroChecked: 'Last checked',
+      zoteroStates: { idle: 'Zotero not checked', checking: 'Checking Zotero…', connected: 'Zotero connected',
+        unavailable: 'Zotero not connected', denied: 'Zotero access denied', off: 'Zotero lookup off', unsupported: 'Zotero unavailable' },
+      zoteroHelp: { idle: 'Test the local API without searching your library.', checking: 'Contacting Zotero on this computer…',
+        connected: 'Local API available. This connection check does not search your library.',
+        matched: 'Current paper: saved in Zotero. Use the red Z to open it.', missing: 'Current paper: no exact match in the selected libraries.',
+        incomplete: 'Current paper: lookup incomplete. Try again.', off: 'Choose a library to enable read-only checks.',
+        denied: 'In Zotero, enable the local API under Settings → Advanced, then retry.',
+        unavailable: 'Start Zotero Desktop and allow Tampermonkey to connect to 127.0.0.1, then retry.',
+        unsupported: 'Use Tampermonkey with the script’s local request permission enabled.' },
       settings: 'Settings', iconPrivacy: 'Look up school names with ROR and website icons with Google. Cached results stay available when off.',
       davTitle: 'WebDAV sync', davServer: 'WebDAV folder URL', davAccount: 'Username', davPassword: 'App password',
       davSave: 'Enable and sync', davSync: 'Sync now', davDisconnect: 'Disconnect', davOpenLibrary: 'Manage in Library',
@@ -2530,10 +2536,16 @@
       },
       zoteroScope: 'Zotero 核对', zoteroPersonal: '个人库', zoteroGroups: '个人库和群组库', zoteroOff: '关闭',
       zoteroOpen: '已存入 Zotero · 打开对应条目', zoteroRefresh: '立即核对',
-      zoteroHelp: '仅在本机只读核对。请保持 Zotero 运行，并在 Zotero 的“设置 → 高级”中启用本地 API。',
-      zoteroStates: { idle: '打开论文后核对当前条目。', checking: '正在核对 Zotero…', matched: '已存入 Zotero',
-        missing: '所选文献库中未找到精确匹配。', unavailable: '无法连接本机 Zotero。',
-        denied: '请在 Zotero 中启用本地 API。', incomplete: '核对未完成，请重试。' },
+      zoteroTest: '检测连接', zoteroChecked: '上次检测',
+      zoteroStates: { idle: 'Zotero 待检测', checking: '正在检测 Zotero…', connected: 'Zotero 已连接',
+        unavailable: 'Zotero 未连接', denied: 'Zotero 访问受限', off: 'Zotero 核对已关闭', unsupported: 'Zotero 不可用' },
+      zoteroHelp: { idle: '可单独检测本地 API，无需查询文献。', checking: '正在连接本机 Zotero…',
+        connected: '本地 API 可用。本次连接检测未检索文献。',
+        matched: '当前论文：已存入 Zotero，点击红色 Z 打开。', missing: '当前论文：所选文献库中未找到精确匹配。',
+        incomplete: '当前论文：核对未完成，请重试。', off: '选择文献库后即可启用只读核对。',
+        denied: '请在 Zotero 的“设置 → 高级”中启用本地 API，然后重试。',
+        unavailable: '请启动 Zotero 桌面端，并允许 Tampermonkey 连接 127.0.0.1，然后重试。',
+        unsupported: '请使用 Tampermonkey，并允许脚本发起本机请求。' },
       byPapers: '论文数从多到少', byName: '名称顺序', byVisit: '最近打开优先', columnPapers: '论文数', noEntries: '这个分类还没有记录。',
       order: '顺序', places: { city: '城市', region: '省州与地区', country: '国家' },
       autoOpen: '自动展开', autoOpenHelp: '识别到论文后自动显示面板。手动关闭后，本页不再自动展开。',
@@ -2745,33 +2757,53 @@
     widget?.syncZotero?.();
   }
 
-  function refreshZotero(force = false) {
-    if (libraryMode || !routeActive || !trackedRecord || !currentPaper || document.hidden || document.prerendering ||
-        typeof GM_xmlhttpRequest !== 'function') return;
+  // A successful search proves connectivity, even when no item matched. Only a
+  // visible library or settings view may request a separate metadata-only probe.
+  function zoteroConnection(scope) {
+    if (typeof GM_xmlhttpRequest !== 'function' || typeof GM_getValue !== 'function') return 'unsupported';
+    if (scope === 'off') return 'off';
+    const status = zoteroCheck?.status || 'idle';
+    return ['matched', 'missing', 'incomplete'].includes(status) ? 'connected' : status;
+  }
+
+  async function probeZotero(check) {
+    const { rows } = await zoteroGet(check, 'itemTypes');
+    if (!rows.some((type) => type?.itemType === 'journalArticle')) throw new Error('unavailable');
+    return '';
+  }
+
+  function refreshZotero(force = false, allowProbe = false) {
+    if ((!routeActive && !libraryMode) || document.hidden || document.prerendering || typeof GM_xmlhttpRequest !== 'function') return;
     const scope = zoteroScope();
     if (scope === 'off') return resetZotero();
-    const target = zoteroTarget(currentPaper);
-    if (!target.queries.length) return resetZotero();
+    const target = !libraryMode && trackedRecord && currentPaper ? zoteroTarget(currentPaper) : null;
+    const lookup = Boolean(target?.queries.length);
+    if (!lookup && !allowProbe) {
+      if (zoteroCheck?.recordKey) resetZotero();
+      return;
+    }
     const token = navigationToken;
-    const id = JSON.stringify([token, trackedRecord.key, scope, target.doi, target.urls]);
+    const id = JSON.stringify([token, scope, lookup ? trackedRecord.key : null, target?.doi, target?.urls]);
     const previous = zoteroCheck;
     if (previous?.id === id) {
       if (previous.pending) return previous.pending;
       if (!force && Date.now() < previous.expires) return;
     } else resetZotero();
-    const check = { id, recordKey: trackedRecord.key, deadline: Date.now() + 7000, status: 'checking', href: previous?.id === id ? previous.href : '' };
+    const check = { id, recordKey: lookup ? trackedRecord.key : null, deadline: Date.now() + 7000, status: 'checking', href: previous?.id === id ? previous.href : '' };
     zoteroCheck = check;
     widget?.syncZotero?.();
-    check.pending = findZoteroItem(check, target, scope).then((href) => {
+    const request = lookup ? findZoteroItem(check, target, scope) : probeZotero(check);
+    check.pending = request.then((href) => {
       check.href = href;
-      check.status = href ? 'matched' : 'missing';
+      check.status = !lookup ? 'connected' : href ? 'matched' : 'missing';
     }).catch((error) => {
       check.href = '';
       check.status = ['denied', 'incomplete'].includes(error.message) ? error.message : 'unavailable';
     }).finally(() => {
       if (zoteroCheck !== check || token !== navigationToken || check.cancelled) return;
       check.pending = null;
-      check.expires = Date.now() + (check.status === 'missing' ? 2000 : check.href ? 10000 : 15000);
+      check.checkedAt = Date.now();
+      check.expires = check.checkedAt + (check.status === 'missing' ? 2000 : check.href || check.status === 'connected' ? 10000 : 15000);
       widget?.syncZotero?.();
     });
     return check.pending;
@@ -3795,9 +3827,21 @@
         .launcher.flip .zotero-floating { right: auto; left: 50px; }
         .launcher:has(.zotero-floating) ~ .toast { --offset: 116px; }
         .panel:not(.hidden) ~ .toast { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .zotero-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-basis: 100%; color: var(--muted); font-weight: 400; font-size: 13px; }
-        .zotero-status button { flex: none; }
+        .zotero-state { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-weight: 600; }
+        .zotero-state::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+        .zotero-state[data-state="connected"] { color: var(--corresponding); }
+        .zotero-state[data-state="checking"] { color: var(--link); }
+        .zotero-state:is([data-state="denied"], [data-state="unavailable"], [data-state="unsupported"]) { color: var(--danger); }
+        .zotero-indicator { border-color: transparent; padding-inline: 7px; font-size: 13px; white-space: nowrap; }
+        .settings-open .zotero-indicator { display: none; }
+        .zotero-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; flex-basis: 100%; font-weight: 400; }
+        .zotero-status [role="status"] { display: flex; flex: 1 1 190px; align-items: baseline; flex-wrap: wrap; gap: 3px 12px; }
+        .zotero-status time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+        #zotero-help { flex-basis: 100%; color: var(--muted); font-size: 13px; line-height: 1.5; }
         .zotero-status button:disabled { opacity: .6; cursor: default; }
+        @container panel (max-width: 445px) {
+          :host(:not([data-library])) .zotero-indicator { order: 1; flex-basis: 100%; padding-inline: 0; }
+        }
         .dav-setting { gap: 10px 16px; }
         .dav-config { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; flex-basis: 100%; min-width: 0; }
         .dav-config label { display: grid; gap: 4px; min-width: 0; font-size: 13px; font-weight: 500; }
@@ -4062,6 +4106,7 @@
           <button type="button" class="author-back hidden" data-label="back"></button>
           <strong id="settings-heading" class="settings-only" data-label="settings"></strong>
           <button type="button" class="settings-only settings-back" data-label="previous"></button>
+          <button type="button" class="zotero-indicator zotero-state" aria-controls="settings-page"></button>
           <a class="maximize" target="_blank" rel="noopener noreferrer" href="${LIBRARY_URL}">${libraryIcon('maximize')}</a>
           <button type="button" class="settings-button" aria-controls="settings-page"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M10 2h4l.5 2.3 1.2.5 2-1.2 2.7 2.7-1.2 2 .5 1.2L22 10v4l-2.3.5-.5 1.2 1.2 2-2.7 2.7-2-1.2-1.2.5L14 22h-4l-.5-2.3-1.2-.5-2 1.2-2.7-2.7 1.2-2-.5-1.2L2 14v-4l2.3-.5.5-1.2-1.2-2 2.7-2.7 2 1.2 1.2-.5Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
           <button type="button" class="close"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M4 4l10 10M14 4 4 14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
@@ -4071,15 +4116,17 @@
           <label class="setting"><span data-label="language"></span><select id="preference-language"><option value="auto" data-label="auto"></option><option value="zh">简体中文</option><option value="en">English</option></select></label>
           <label class="setting"><span id="auto-open-label" data-label="autoOpen"></span><input id="preference-auto-open" type="checkbox" aria-labelledby="auto-open-label" aria-describedby="auto-open-help"><small id="auto-open-help" data-label="autoOpenHelp"></small></label>
           <label class="setting"><span data-label="onlineIcons"></span><input id="preference-icons" type="checkbox" aria-describedby="icon-privacy"><small id="icon-privacy" data-label="iconPrivacy"></small></label>
-          <div class="setting">
+          <div class="setting" id="zotero-setting">
             <label for="preference-zotero" data-label="zoteroScope"></label>
             <select id="preference-zotero" aria-describedby="zotero-help">
               <option value="personal" data-label="zoteroPersonal"></option>
               <option value="groups" data-label="zoteroGroups"></option>
               <option value="off" data-label="zoteroOff"></option>
             </select>
-            <small id="zotero-help" data-label="zoteroHelp"></small>
-            <div class="zotero-status"><span role="status"></span><button type="button" data-label="zoteroRefresh"></button></div>
+            <div class="zotero-status">
+              <div role="status" aria-atomic="true"><span class="zotero-state"></span><time></time><span id="zotero-help"></span></div>
+              <button type="button"></button>
+            </div>
           </div>
           <div class="setting dav-setting" id="dav-setting">
             <strong data-label="davTitle"></strong>
@@ -4224,6 +4271,9 @@
     const zoteroChoice = shadow.querySelector('#preference-zotero');
     const zoteroStatus = shadow.querySelector('.zotero-status');
     const zoteroRefresh = zoteroStatus.querySelector('button');
+    const zoteroIndicator = shadow.querySelector('.zotero-indicator');
+    const zoteroTime = zoteroStatus.querySelector('time');
+    const zoteroHelp = zoteroStatus.querySelector('#zotero-help');
     const davSetting = shadow.querySelector('#dav-setting');
     const davServer = shadow.querySelector('#dav-server');
     const davAccount = shadow.querySelector('#dav-account');
@@ -4272,11 +4322,25 @@
     }
 
     function syncZotero() {
-      const off = zoteroChoice.value === 'off';
-      const status = zoteroCheck?.status || 'idle';
-      zoteroStatus.classList.toggle('hidden', off || libraryMode);
-      zoteroStatus.querySelector('span').textContent = text.zoteroStates[status];
-      zoteroRefresh.disabled = !trackedRecord || !currentPaper || off || status === 'checking' || typeof GM_xmlhttpRequest !== 'function';
+      const state = zoteroConnection(zoteroChoice.value);
+      const disabled = state === 'off' || state === 'unsupported';
+      const result = disabled ? null : zoteroCheck;
+      const label = text.zoteroStates[state];
+      for (const node of [zoteroIndicator, zoteroStatus.querySelector('.zotero-state')]) {
+        node.dataset.state = state;
+        node.textContent = label;
+      }
+      const stamp = result?.checkedAt && new Date(result.checkedAt);
+      zoteroTime.hidden = !stamp;
+      zoteroTime.textContent = stamp ? `${text.zoteroChecked} ${stamp.toLocaleTimeString(text === messages.zh ? 'zh-CN' : 'en')}` : '';
+      if (stamp) zoteroTime.dateTime = stamp.toISOString();
+      else zoteroTime.removeAttribute('datetime');
+      zoteroHelp.textContent = text.zoteroHelp[result?.status || state];
+      zoteroIndicator.title = [label, zoteroHelp.textContent, zoteroTime.textContent].filter(Boolean).join(' · ');
+      zoteroIndicator.setAttribute('aria-label', `${label} · ${text.settings}`);
+      zoteroRefresh.textContent = result?.recordKey ? text.zoteroRefresh : text.zoteroTest;
+      zoteroRefresh.hidden = disabled;
+      zoteroRefresh.disabled = disabled || state === 'checking';
       if (libraryMode) return;
       setZoteroLink(button.parentElement, button, true);
       for (const pin of list.querySelectorAll('.record .pinned')) {
@@ -5067,10 +5131,13 @@
       const scope = zoteroScope();
       zoteroChoice.value = scope;
       zoteroChoice.disabled = iconChoice.disabled || typeof GM_xmlhttpRequest !== 'function';
-      if (lastZoteroScope !== scope) {
+      const scopeChanged = lastZoteroScope !== scope;
+      if (scopeChanged) {
         lastZoteroScope = scope;
         resetZotero();
-        if (scope !== 'off') refreshZotero(true);
+      }
+      if (scope !== 'off' && (scopeChanged || settingsState || libraryMode)) {
+        refreshZotero(scopeChanged, libraryMode || Boolean(settingsState));
       }
       syncZotero();
       syncDavUI();
@@ -5124,7 +5191,12 @@
     autoChoice.addEventListener('change', () => choose(AUTO_OPEN_KEY, autoChoice.checked));
     iconChoice.addEventListener('change', () => choose(LOGOS_KEY, iconChoice.checked));
     zoteroChoice.addEventListener('change', () => choose(ZOTERO_KEY, zoteroChoice.value));
-    zoteroRefresh.addEventListener('click', () => refreshZotero(true));
+    zoteroRefresh.addEventListener('click', () => refreshZotero(true, true));
+    zoteroIndicator.addEventListener('click', () => {
+      openSettings();
+      shadow.querySelector('#zotero-setting').scrollIntoView({ block: 'nearest' });
+      (zoteroRefresh.disabled ? zoteroChoice : zoteroRefresh).focus({ preventScroll: true });
+    });
     list.addEventListener('click', async (event) => {
       const toggle = event.target.closest('.timeline-toggle');
       if (toggle) {

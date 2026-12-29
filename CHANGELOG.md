@@ -1,5 +1,6 @@
 # Changelog
 
+[0.13.2]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.13.2
 [0.13.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.13.1
 [0.13.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.13.0
 [0.12.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.12.0
@@ -22,6 +23,26 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.13.2] - 2026-12-29
+
+### English
+
+The panel and library now show whether Paper Trail can reach Zotero Desktop. Update the existing script and reload open tabs. No new permissions are required.
+
+#### Improved
+
+- Click the Zotero status to see the last check time, retry or get help with local API access. A working connection and an exact paper match are separate: only a match shows the red **Z**.
+- With lookup enabled, the library tab checks the connection using Zotero’s built-in item types, without searching personal or group items. On article pages, an ordinary lookup also confirms connectivity. Turning lookup off stops both checks.
+
+### 简体中文
+
+悬浮面板和独立论文库现在会显示 Paper Trail 能否连接本机 Zotero。原位更新脚本并刷新已打开的标签页即可，无需新增权限。
+
+#### 改进
+
+- 点击顶部 Zotero 状态可查看上次检测时间、重试或获取本地 API 排查提示。连接成功与论文匹配分开显示，只有精确匹配才显示红色 **Z**。
+- 启用核对后，独立论文库通过 Zotero 内置条目类型检测连接，不检索个人或群组文献。论文页复用当前论文的核对结果判断连接状态。关闭核对会同时停止这两类检查。
 
 ## [0.13.1] - 2026-12-29
 
