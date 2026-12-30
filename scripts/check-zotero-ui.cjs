@@ -182,3 +182,77 @@ test('address labels are not city links; state and province icons navigate and r
     assert.ok(q('.venue-summary [data-kind=region] .region-icon'));
   }
 });
+
+const catalogRows = ['Toronto, Canada','Vancouver, BC, Canada','Springfield, IL, USA','Springfield, MA, USA',''].map((site,i)=>({
+  key:`paper:${i}`,title:`Study ${i}`,authors:[i<2?'Demo Scholar':`Example ${i}`],visitCount:1,
+  firstSeenAt:'2026-01-01T00:00:00Z',lastSeenAt:`2026-01-0${i+1}T00:00:00Z`,
+  authorDetails:[{name:i<2?'Demo Scholar':`Example ${i}`,orcid:i<2?'0000-0000-0000-001X':'',
+    affiliations:site?[`River University, ${site}`]:[]}],
+}));
+
+test('library: independent grouping, paper counts, localization and focus on the exact occurrence', t=>{
+  const {q,w,root,choose,requests}=page(t,library,'en','off',catalogRows);
+  const group = value => {
+    const control=q('.index-group'); control.value=value; control.dispatchEvent(new w.Event('change'));
+    assert.equal(control.value,value);
+  };
+  q('[data-pane=author]').click();
+  assert.deepEqual(Array.from(q('.index-group').options,o=>o.value),['none','institution','country','region','city']);
+  group('institution');
+  assert.equal(q('.view-count').textContent,'4');
+  assert.equal(root.querySelectorAll('.catalog-heading').length,3);
+  assert.equal(q('.catalog-row .catalog-count').textContent,'2');
+  group('country');
+  assert.ok(q('.catalog-heading [data-country=CA] .country-flag svg'));
+  group('city');
+  assert.equal(root.querySelectorAll('.catalog-row').length,5);
+  assert.equal(q('.view-count').textContent,'4');
+  const target=q('.catalog-row [data-section$=vancouver]');
+  assert.equal(target.parentElement.querySelector('.catalog-count').textContent,'1');
+  q('.list').scrollTop=80; target.click();
+  assert.equal(root.querySelectorAll('.record').length,2);
+  assert.ok(q('.unit-address .country-flag svg'));
+  q('.author-back').click();
+  assert.equal(root.activeElement.dataset.section,target.dataset.section);
+  assert.equal(q('.list').scrollTop,80);
+  q('[data-pane=institution]').click();
+  assert.equal(q('.index-group').value,'none');
+  assert.equal(q('.index-group [value=institution]'),null);
+  group('region');
+  assert.equal(root.querySelectorAll('.catalog-heading .region-icon').length,4);
+  q('[data-pane=settings]').click(); choose('language','zh'); q('.settings-back').click();
+  assert.equal(q('.index-group').value,'region');
+  assert.match(q('.index-group').selectedOptions[0].textContent,/州/);
+  q('[data-pane=author]').click(); assert.equal(q('.index-group').value,'city');
+  q('[data-pane=journal]').click(); assert.ok(q('.index-group').parentElement.classList.contains('hidden'));
+  assert.equal(requests.length,0);
+});
+
+test('library: disclosure, matching path and linked region detail stay separate', async t=>{
+  const {q,w,root,requests}=page(t,library,'zh','off',catalogRows);
+  q('[data-pane=location]').click();
+  const ca = '.place-row [data-kind=country][data-country=CA]';
+  const toggle = () => q(ca).parentElement.querySelector('.place-toggle');
+  assert.equal(q(ca).textContent,'加拿大'); assert.ok(q(ca+' .country-flag svg path'));
+  assert.equal(toggle().getAttribute('aria-expanded'),'true');
+  toggle().focus(); toggle().click();
+  assert.equal(root.activeElement,toggle());
+  assert.equal(toggle().getAttribute('aria-expanded'),'false');
+  assert.ok(root.getElementById(toggle().getAttribute('aria-controls')).hidden);
+  assert.equal(q('[data-original=Toronto]'),null);
+  const search = async value => {
+    const field=q('.library-search input');field.value=value;field.dispatchEvent(new w.Event('input'));
+    await new Promise(resolve=>w.setTimeout(resolve,130));
+  };
+  await search('Toronto');
+  assert.deepEqual(Array.from(root.querySelectorAll('.place-row .venue-button'),b=>b.dataset.original),['Canada','Ontario','Toronto']);
+  assert.equal(q('[data-original=Toronto]').parentElement.querySelector('.place-toggle'),null);
+  q('[data-original=Ontario]').click(); assert.equal(root.querySelectorAll('.record').length,1);
+  assert.equal(q('.venue-summary h2').textContent,'安大略省');
+  q('.author-back').click(); assert.equal(q('.library-search input').value,'Toronto');
+  assert.equal(root.activeElement.dataset.original,'Ontario');
+  await search('');assert.equal(toggle().getAttribute('aria-expanded'),'false');
+  q(ca).click(); assert.ok(q('.venue-summary h2 .country-flag svg')); assert.equal(root.querySelectorAll('.record').length,2);
+  q('.author-back').click(); assert.equal(root.activeElement,q(ca));
+  assert.equal(requests.length,0);
+});

@@ -1,5 +1,6 @@
 # Changelog
 
+[0.18.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.0
 [0.17.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.17.0
 [0.16.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.16.0
 [0.15.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.15.0
@@ -27,6 +28,20 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.18.0] - 2026-12-30
+
+### English
+
+- In the Library tab, group scholars by institution or location, and institutions by location. Choose country, state/region or city. Each group uses the affiliations on each paper and counts a paper only once per entry.
+- Locations now opens as a collapsible country → state/province → city directory. Search reveals the path to a city. Use the arrow to toggle a branch or the name to open its papers. Back restores your place.
+- Fixed Canada's missing flag and added offline SVG flags for all 249 supported country and territory codes, with no new permissions or flag requests.
+
+### 简体中文
+
+- 在论文库标签页中，学者可按单位或地点分组，单位可按地点分组。地点可选国家、州/省或地区、城市。分组以每篇论文的署名为准，同一条目在组内不重复计算同一篇论文。
+- 地点改为可折叠的“国家 → 州/省 → 城市”目录。搜索城市会展开所属路径。点箭头收放分支，点名称查看论文，返回时恢复原来的位置。
+- 修复加拿大缺旗问题，补齐全部 249 个受支持国家和地区代码的本地 SVG 旗帜，不新增权限，也不联网获取旗帜。
 
 ## [0.17.0] - 2026-12-30
 

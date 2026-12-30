@@ -41,3 +41,13 @@ The second invocation checks byte-for-byte regeneration from the same inputs. Wi
 内置数据按国家和一级行政区查找，不上传地址，不请求定位权限。地名表包含美国人口普查局的建制地及镇、中国统计区划中以“市”结尾的市级地名，以及 GeoNames 的居民点和一级行政区。数据经过筛选、合并、转写和分组；来源、许可及各自的年份见上文。**数据条数不等于准确率**。行政区划会变化，尤其要留意中国区划表的版本。不同国家的层级并不完全相同，目录中的“城市”也包含城镇，不保证具有当地法律意义的市制。
 
 地址里出现的地名，包括网页明确标为城市的字段，也要通过校验。省州码不能跨国套用；四国的部分邮编前缀仅用于行政区消歧，不能证明城市。缺少上级行政区而重名、信息相互冲突或数据未覆盖时，宁可保留文字，也不猜城市。同一一级行政区内的同名城镇不进一步区分到县。历史地址在使用时重读，不因浏览地点而改写署名或访问记录。
+
+## Flags 旗帜
+
+The userscript bundles the 3:2 SVGs for all 249 supported ISO 3166-1 entries from [country-flag-icons 1.6.22](https://www.npmjs.com/package/country-flag-icons/v/1.6.22). The copyright and MIT license are included with the artwork. No flag service or emoji font is needed. The set of flag codes is independent of the coverage of the city data.
+
+脚本内置 249 个 ISO 3166-1 国家和地区代码对应的 3:2 SVG 旗帜，来源、版权和 MIT 许可随安装文件分发。显示旗帜不需要网络服务或表情字体；旗帜覆盖范围与城镇数据覆盖范围彼此独立。
+
+To verify, download the [pinned npm archive](https://registry.npmjs.org/country-flag-icons/-/country-flag-icons-1.6.22.tgz) outside the repository. Run `python scripts/build-flags.py <archive.tgz>` to check the SHA-512 digest, static SVG shapes and generated block. Add `--write` only when regenerating that block.
+
+复核时将上述归档下载到仓库外，运行 `python scripts/build-flags.py <archive.tgz>` 检查 SHA-512、静态图形及内嵌数据是否一致。只有重新生成旗帜数据块时才加 `--write`。

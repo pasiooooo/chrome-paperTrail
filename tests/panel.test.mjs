@@ -6,6 +6,7 @@ import { Script } from 'node:vm';
 const source = readFileSync(new URL('../paperTrail.user.js', import.meta.url), 'utf8');
 const hook = new Script(source.replace('init().catch(() => {});', `return {
   readAutoOpen, AUTO_OPEN_KEY, panelFrame, launcherPosition, onPanelDrag, flagArt, libraryDirectory, affiliationView,
+  regionPairs, countryInfo, flagData,
 };`));
 const prefs = new Map();
 const api = hook.runInNewContext({ URL, location:new URL('https://journal.example/article/1'),
@@ -76,9 +77,27 @@ test('pointer capture separates a tap from a drag, ignores other pointers and ca
   }
 });
 
+test('every supported country or territory has only static offline shapes, including Canada', () => {
+  const codes = api.regionPairs.split(/\s+/).map(pair => pair.slice(0, 2));
+  assert.equal(new Set(codes).size, 249);
+  assert.deepEqual(Object.keys(api.flagData).sort(), codes.sort());
+  for (const code of codes) {
+    const art = api.flagArt(code);
+    assert.equal(api.countryInfo(api.countryInfo(code).name).code, code);
+    assert.match(art, /^<svg viewBox="[-.\d ]+">.+<\/svg>$/, code);
+    assert.match(art, /<(path|circle|ellipse)\b/, code);
+    assert.doesNotMatch(art, /<(?!\/?(?:svg|path|g|circle|ellipse)\b)|\b(?:on\w+|href|style|class|id)=|url\(|https?:/i, code);
+  }
+  const maple = api.flagArt('CA').match(/<g fill="red"><path d="([^"]+)/)[1];
+  assert.equal(maple.match(/[Mm]/g).length, 3); // Red edges and maple leaf.
+  assert.ok(maple.split('M').at(-1).length > 100);
+  for (const code of ['ZZ', 'C', 'constructor', '__proto__', null]) assert.equal(api.flagArt(code), '');
+});
+
 test('the Australian flag is local vector art and the directory exposes city, region and country separately', () => {
   const art=api.flagArt('AU');
-  assert.match(art,/<rect/);assert.equal(art.match(/<polygon/g).length,6);
+  assert.match(art,/fill="#00008b"/);
+  assert.equal(art.match(/<g fill="#FFF"><path d="([^"]+)/)[1].match(/[mM]/g).length,6);
   assert.doesNotMatch(art,/https?:|<text/);
   assert.doesNotMatch(source,/flag\.dataset\.symbol|127397/);
   const raw='Example University, Perth WA 6000, Australia';

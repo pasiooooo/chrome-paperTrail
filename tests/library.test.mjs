@@ -8,6 +8,7 @@ const script = new Script(source.replace('init().catch(() => {});', `return {
   STORAGE_KEY, REVISION_KEY, LIBRARY_URL, libraryMode, academicPage, init, trackCurrentPage,
   listenForHistory, loadRecords, saveRecords, catchUp, get rows() { return records; },
   affiliationView, authorUnits, displayName, libraryDirectory, bundledSchools, institutionDomain,
+  locationTree,
 };`));
 function tab(url, options = {}) {
   return script.runInNewContext({ URL, location: new URL(url), document: {}, ...options });
@@ -137,4 +138,66 @@ test('library index counts papers once and never joins a bare author name across
   assert.equal(api.libraryDirectory(rows,'author','en').length,4);
   assert.equal(api.libraryDirectory(rows,'location','zh').length,2);
   assert.ok(api.libraryDirectory(rows,'institution','en')[0].searchKey.includes('同济大学'));
+});
+
+test('membership comes from individual bylines, not a primary site or a bare name', () => {
+  const river = 'River University, Toronto, ON, Canada';
+  const hill = 'Hill University, Toronto, Canada';
+  const west = 'River University, Vancouver, BC, Canada';
+  const name = 'Demo Author';
+  const identified = (...affiliations) => ({name, orcid:'0000-0000-0000-001X', affiliations});
+  const rows = [
+    {key:'a', lastSeenAt:'2026-01-01', authorDetails:[identified(river, hill, west), {name, affiliations:[river]}]},
+    {key:'b', lastSeenAt:'2026-01-02', authorDetails:[identified(west), {name, affiliations:[hill]}]},
+    {key:'c', lastSeenAt:'2026-01-03', authorDetails:[identified(), {name, affiliations:['Field University']}]},
+  ];
+  const before = structuredClone(rows);
+  for (const locale of ['en', 'zh']) {
+    const grouped = (type, mode) => Array.from(api.libraryDirectory(rows, type, locale, mode));
+    const scholars = grouped('author', 'institution');
+    assert.equal(new Set(scholars.map(e=>e.id)).size, 4);
+    assert.equal(scholars.filter(e=>e.section.label==='River University').length, 2);
+    const linked = scholars.find(e=>e.count===2);
+    assert.equal(linked.section.label,'River University');
+    assert.equal(linked.lastSeenAt,'2026-01-02');
+    assert.equal(scholars.filter(e=>e.id===linked.id).length, 3);
+    assert.equal(scholars.filter(e=>!e.section.key).length, 1);
+    const city = grouped('author', 'city');
+    assert.equal(city.filter(e=>e.section.label==='Toronto').length,3);
+    assert.equal(city.find(e=>e.section.label==='Vancouver').count,2);
+    assert.equal(city.filter(e=>!e.section.key).length,2);
+    assert.ok(city.filter(e=>e.section.label==='Toronto').every(e=>e.count===1));
+    const schools = grouped('institution','city').filter(e=>e.label==='River University');
+    assert.deepEqual(schools.map(e=>[e.section.label,e.count]),[['Toronto',1],['Vancouver',2]]);
+    assert.equal(new Set(schools.map(e=>e.id)).size,1);
+    assert.equal(grouped('institution','country').find(e=>e.label==='River University').count,2);
+    assert.equal(grouped('institution','region').filter(e=>!e.section.key).length,1);
+  }
+  assert.deepEqual(rows,before);
+});
+
+test('location paths keep verified parents, peer order and distinct papers, without inventing cities', () => {
+  const rows = [['Toronto, Canada','Ottawa, ON, Canada'],['Toronto, Ontario, Canada'],['Canada'],
+    ['Springfield, MA, USA'],['Springfield, IL, USA'],['University Park, PA 16802, USA'],['Shanghai, China'],
+    ['Jilin, Jilin, China']].map((sites,i) => ({key:String(i),authorDetails:sites.map(s=>byline('Field University, '+s))}));
+  const before = structuredClone(rows);
+  for (const locale of ['en','zh']) {
+    const entries = api.libraryDirectory(rows, 'location', locale);
+    const labels = (...terms) => {
+      const tree = api.locationTree(entries, terms, (a,b)=>a.label.localeCompare(b.label));
+      const walk = nodes => Array.from(nodes,n=>[n.entry.label,n.entry.count,walk(n.children)]);
+      return walk(tree);
+    };
+    assert.deepEqual(labels('canada'),[['Canada',3,[['Ontario',2,[['Ottawa',1,[]],['Toronto',2,[]]]]]]]);
+    assert.deepEqual(labels('多伦多'),[['Canada',3,[['Ontario',2,[['Toronto',2,[]]]]]]]);
+    assert.deepEqual(labels('springfield','illinois'),[['United States',3,[['Illinois',1,[['Springfield',1,[]]]]]]]);
+    assert.equal(labels('springfield')[0][2].length,2);
+    assert.deepEqual(labels('university','park'),[]);
+    assert.deepEqual(labels('shanghai'),[['China',2,[['Shanghai',1,[]]]]]);
+    assert.deepEqual(labels('jilin'),[['China',2,[['Jilin',1,[['Jilin',1,[]]]]]]]);
+    const groups = api.libraryDirectory(rows,'institution',locale,'region');
+    assert.ok(groups.some(e=>e.section.label==='Shanghai'));
+    for (const e of entries) assert.equal(api.affiliationView(rows,'location',e.label,'all',e).rows.length,e.count,e.label);
+  }
+  assert.deepEqual(rows,before);
 });
