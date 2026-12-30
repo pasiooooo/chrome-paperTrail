@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.18.0
+// @version      0.18.1
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
@@ -3155,7 +3155,7 @@
       order: 'Order', groupPapers: 'Papers in group', groupPlaces: 'Group by location',
       groupLabels: { institution: 'By institution', country: 'By country', region: 'By state / region', city: 'By city' },
       expandPlace: 'Expand', collapsePlace: 'Collapse',
-      autoOpen: 'Open automatically', autoOpenHelp: 'Show the panel when a paper is detected. Closing it keeps it closed on this page.',
+      autoOpen: 'Open automatically', autoOpenHelp: 'Hide the panel as you scroll and reopen it at the top of a paper. Closing it manually stops this on the current page. Hover over the icon to preview.',
       moveIcon: 'Drag or use arrow keys to move. Home resets the position.',
       resize: 'Resize panel', resizeHint: 'Drag or use arrow keys to resize. Double-click or press Home to reset.',
       preferenceError: 'Could not save the setting.',
@@ -3237,7 +3237,7 @@
       order: '顺序', groupPapers: '组内论文数', groupPlaces: '按地点分组',
       groupLabels: { institution: '按单位', country: '按国家', region: '按州 / 省或地区', city: '按城市' },
       expandPlace: '展开', collapsePlace: '收起',
-      autoOpen: '自动展开', autoOpenHelp: '识别到论文后自动显示面板。手动关闭后，本页不再自动展开。',
+      autoOpen: '自动展开', autoOpenHelp: '在论文页顶部展开，向下滚动时收起，回到顶部再展开。手动关闭后本页不再自动展开。悬停图标可临时查看。',
       moveIcon: '拖动或按方向键移动，按 Home 复位。',
       resize: '调整面板大小', resizeHint: '拖动或按方向键调整大小，双击或按 Home 复位。',
       maximize: '在新标签页打开论文库', library: '论文库', explore: '浏览', local: '保存在本机',
@@ -4826,7 +4826,7 @@
     }, true);
   }
 
-  function setupPanelLayout(panel, button) {
+  function setupPanelLayout(panel, button, onIconMove) {
     const launcher = button.parentElement;
     const handles = panel.querySelectorAll('[data-resize]');
     const divider = panel.querySelector('[data-resize="left"]');
@@ -4861,7 +4861,7 @@
         event.stopPropagation();
       });
     }
-    const moveIcon = (point) => { position = point; placeIcon(); };
+    const moveIcon = (point) => { onIconMove(); position = point; placeIcon(); };
     onPanelDrag(button, () => {
       const before = position, { x, y } = icon;
       return { update: (dx, dy) => moveIcon({ x: x + dx, y: y + dy }), cancel: () => moveIcon(before) };
@@ -5472,8 +5472,8 @@
     const themeChoice = shadow.querySelector('#preference-theme');
     const languageChoice = shadow.querySelector('#preference-language');
     const autoChoice = shadow.querySelector('#preference-auto-open');
-    const updateLayout = libraryMode ? null : setupPanelLayout(panel, button);
     let offeredToken = -1;
+    let scrollAway = false, hoverPreview = false, hoverTimer;
     const iconChoice = shadow.querySelector('#preference-icons');
     const zoteroChoice = shadow.querySelector('#preference-zotero');
     const zoteroStatus = shadow.querySelector('.zotero-status');
@@ -6347,6 +6347,7 @@
 
     function openSettings() {
       if (settingsState) return;
+      clearTemporaryState();
       resetSchools();
       settingsState = { scroll: list.scrollTop, panelScroll: panel.scrollTop };
       panel.classList.remove('hidden');
@@ -6372,16 +6373,52 @@
       (libraryMode ? sidebar.querySelector('[data-pane="settings"]') : settingsButton).focus({ preventScroll: true });
     }
 
+    // Scrolling and hovering change visibility only. Keep the user's detail,
+    // filters and scroll position; never re-track a paper or move page focus.
+    function setPanelVisible(open) {
+      panel.classList.toggle('hidden', !open);
+      button.setAttribute('aria-expanded', String(open));
+      if (open) updateLayout?.();
+      else resetSchools();
+    }
+    function clearTemporaryState() {
+      clearTimeout(hoverTimer);
+      hoverPreview = scrollAway = false;
+    }
+    function dismissPreview() {
+      clearTimeout(hoverTimer);
+      if (!hoverPreview) return;
+      hoverPreview = false;
+      setPanelVisible(false);
+    }
+    const updateLayout = libraryMode ? null : setupPanelLayout(panel, button, dismissPreview);
+    const awayFromTop = () => window.scrollY > 4;
+    const readingPaper = () => routeActive && trackedRecord && currentPaper && !settingsState && !document.hidden && !document.prerendering;
+    function followPageScroll() {
+      if (!autoChoice.checked || offeredToken !== navigationToken || !readingPaper()) return;
+      // Ignore fractional scroll offsets and bounce at the top of the document.
+      if (awayFromTop() && !hoverPreview && !panel.classList.contains('hidden')) {
+        scrollAway = true;
+        setPanelVisible(false);
+      } else if (window.scrollY <= 1 && scrollAway) {
+        clearTemporaryState();
+        if (panel.classList.contains('hidden')) {
+          setPanelVisible(true);
+          render();
+        }
+      }
+    }
+
     const showPanel = (open, automatic = false) => {
       if (libraryMode && !open) return;
-      if (!libraryMode) offeredToken = navigationToken;
+      const resume = scrollAway || hoverPreview;
+      clearTemporaryState();
+      if (!automatic && !libraryMode) offeredToken = navigationToken;
       if (settingsState) {
         leaveSettings(open);
         if (open) return;
       }
-      panel.classList.toggle('hidden', !open);
-      updateLayout?.();
-      button.setAttribute('aria-expanded', String(open));
+      setPanelVisible(open);
       if (open) {
         if (!automatic) refreshVisiblePage();
         const ref = matchedProfile && profileMatches(matchedProfile)[0];
@@ -6389,13 +6426,13 @@
           openDetail({ type: 'author', key: ref.row.key, position: ref.index, author: ref.author }, button);
           return;
         }
-        resetList();
+        if (resume) render();
+        else resetList();
         if (!libraryMode && !automatic) close.focus({ preventScroll: true });
       } else {
         if (trail.length) restoreControls(trail[0]);
         timelineChoices.clear();
         trail.length = 0;
-        resetSchools();
         list.replaceChildren();
         if (!automatic) button.focus({ preventScroll: true });
       }
@@ -6483,6 +6520,7 @@
       themeChoice.value = appearance;
       languageChoice.value = choice;
       autoChoice.checked = readAutoOpen();
+      if (!autoChoice.checked) scrollAway = false;
       updateLayout?.();
       iconChoice.checked = online;
       iconChoice.disabled = typeof GM_getValue !== 'function' || typeof GM_setValue !== 'function';
@@ -6602,9 +6640,43 @@
         return;
       }
     });
+    if (!libraryMode) {
+      // Viewport only: scrolling the list or another element is not page travel.
+      window.addEventListener('scroll', followPageScroll, { passive: true });
+      window.addEventListener('blur', dismissPreview);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) dismissPreview();
+        else if (scrollAway) followPageScroll();
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') dismissPreview();
+      });
+      button.addEventListener('pointerenter', (event) => {
+        if (event.pointerType !== 'mouse' || event.buttons || event.shiftKey) return;
+        clearTimeout(hoverTimer);
+        if (!readingPaper() || !panel.classList.contains('hidden')) return;
+        hoverTimer = setTimeout(() => {
+          if (!readingPaper() || !panel.classList.contains('hidden')) return;
+          hoverPreview = true;
+          setPanelVisible(true);
+          render();
+        }, 125);
+      });
+      button.addEventListener('pointerdown', () => clearTimeout(hoverTimer));
+      panel.addEventListener('pointerenter', () => clearTimeout(hoverTimer));
+      panel.addEventListener('focusin', () => { if (hoverPreview) clearTemporaryState(); });
+      for (const surface of [button, panel]) {
+        surface.addEventListener('pointerleave', (event) => {
+          if (event.pointerType !== 'mouse') return;
+          clearTimeout(hoverTimer);
+          // Allow crossing the gap between the movable launcher and the panel.
+          if (hoverPreview) hoverTimer = setTimeout(dismissPreview, 200);
+        });
+      }
+    }
     button.addEventListener('click', (event) => {
       if (event.shiftKey && zoteroIndicator.hasAttribute('href')) zoteroIndicator.click();
-      else showPanel(panel.classList.contains('hidden'));
+      else showPanel(hoverPreview || panel.classList.contains('hidden'));
     });
     button.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' || !event.shiftKey || !zoteroIndicator.hasAttribute('href')) return;
@@ -6674,10 +6746,16 @@
         if (libraryMode || !routeActive || !trackedRecord || !currentPaper || document.hidden || document.prerendering ||
             offeredToken === navigationToken) return;
         offeredToken = navigationToken;
-        if (autoChoice.checked && panel.classList.contains('hidden')) showPanel(true, true);
+        if (!autoChoice.checked || settingsState) return;
+        // Detection may finish after the reader has already scrolled or followed a deep link.
+        if (awayFromTop()) {
+          scrollAway = true;
+          if (!hoverPreview) setPanelVisible(false);
+        } else if (panel.classList.contains('hidden')) showPanel(true, true);
       },
       setAvailable(visible) {
-        if (!visible && !panel.classList.contains('hidden')) showPanel(false, true);
+        clearTimeout(hoverTimer);
+        if (scrollAway || hoverPreview || (!visible && !panel.classList.contains('hidden'))) showPanel(false, true);
         host.style.display = visible ? '' : 'none';
         timelineChoices.clear();
       },

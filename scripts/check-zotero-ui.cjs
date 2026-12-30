@@ -8,9 +8,10 @@ const source = readFileSync('paperTrail.user.js', 'utf8');
 const library = 'https://github.com/robots.txt#paper-trail-library';
 const types = [{itemType: 'journalArticle'}];
 
-function page(t, url, locale, scope = 'personal', rows = []) {
+function page(t, url, locale, scope = 'personal', rows = [], articleY) {
   const w = new JSDOM('<title>Demo</title><body></body>', { url, runScripts:'outside-only', pretendToBeVisual:true }).window;
   t.after(() => w.close());
+  if (articleY != null) w.scrollY = articleY;
   const store = new Map([['paperTrail.language', locale], ['paperTrail.zoteroScope', scope]]);
   if (rows.length) {
     store.set(source.match(/const STORAGE_KEY = '([^']+)'/)[1], structuredClone(rows));
@@ -32,8 +33,8 @@ function page(t, url, locale, scope = 'personal', rows = []) {
   const api = w.eval(source.replace('init().catch(() => {});', `
     if (libraryMode) routeActive = false;
     else currentPaper = trackedRecord = { key: 'doi:10.5555/demo', doi: '10.5555/demo' };
-    createWidget().openLibrary();
-    return { get pending() { return zoteroCheck?.probe?.pending || zoteroCheck?.pending; } };
+    ${articleY == null ? 'createWidget().openLibrary();' : 'loadRecords(); createWidget().autoOpen();'}
+    return { widget, get pending() { return zoteroCheck?.probe?.pending || zoteroCheck?.pending; } };
   `));
   const q = selector => root.querySelector(selector);
   const choose = (id, value) => {
@@ -255,4 +256,70 @@ test('library: disclosure, matching path and linked region detail stay separate'
   q(ca).click(); assert.ok(q('.venue-summary h2 .country-flag svg')); assert.equal(root.querySelectorAll('.record').length,2);
   q('.author-back').click(); assert.equal(root.activeElement,q(ca));
   assert.equal(requests.length,0);
+});
+
+function readingPanel(t, y = 0) {
+  const row = {...catalogRows[0], key:'doi:10.5555/demo', doi:'10.5555/demo'};
+  const {q,w,api,requests} = page(t,'https://journal.example/article/demo','en','off',[row],y);
+  const icon=q('.button'), panel=q('.panel');
+  const scroll = offset => { w.scrollY=offset; w.dispatchEvent(new w.Event('scroll')); };
+  const visible = expected => {
+    assert.equal(!panel.classList.contains('hidden'),expected);
+    assert.equal(icon.getAttribute('aria-expanded'),String(expected));
+  };
+  const pointer = (el, type, props={}) => el.dispatchEvent(Object.assign(new w.Event(type),
+    {pointerType:'mouse',pointerId:1,isPrimary:true,button:0,buttons:0,clientX:1,clientY:1},props));
+  const settle = () => new Promise(resolve=>w.setTimeout(resolve,240));
+  return {q,w,api,requests,icon,panel,scroll,visible,pointer,settle};
+}
+
+test('article: only viewport scrolling hides the panel and returning restores the same detail without focus theft', t=>{
+  const {q,w,api,scroll,visible,requests}=readingPanel(t);
+  visible(true);
+  q('.author-button').click(); assert.ok(q('.author-summary'));
+  const field=w.document.createElement('input'); w.document.body.prepend(field); field.focus();
+  q('.list').scrollTop=45; q('.list').dispatchEvent(new w.Event('scroll'));
+  scroll(1); visible(true);
+  scroll(120); visible(false); api.widget.autoOpen(); visible(false);
+  scroll(10); visible(false); scroll(0); visible(true);
+  assert.ok(q('.author-summary')); assert.equal(q('.list').scrollTop,45);
+  assert.equal(w.document.activeElement,field);
+  q('.close').click(); scroll(100); scroll(0); api.widget.autoOpen(); visible(false);
+  assert.equal(requests.length,0);
+});
+
+test('article: restored reading position, explicit settings and disabled auto-open take precedence', t=>{
+  const {q,w,icon,scroll,visible}=readingPanel(t,550);
+  visible(false); scroll(0); visible(true);
+  q('.settings-button').click(); scroll(90); visible(true);
+  q('#preference-auto-open').click(); q('.settings-back').click();
+  scroll(180); visible(true); icon.click(); scroll(0); visible(false);
+  const lib=page(t,library,'zh','off',catalogRows);
+  lib.w.scrollY=500; lib.w.dispatchEvent(new lib.w.Event('scroll'));
+  assert.equal(lib.q('.button').getAttribute('aria-expanded'),'true');
+  assert.equal(w.document.querySelectorAll('#paper-trail-widget').length,1);
+});
+
+test('article: mouse preview spans the launcher gap, closes on exit and becomes regular at the top or on click', async t=>{
+  const {q,icon,panel,pointer,scroll,visible,settle,requests}=readingPanel(t,120);
+  pointer(icon,'pointerenter'); await settle(); visible(true);
+  pointer(icon,'pointerleave'); pointer(panel,'pointerenter'); await settle(); visible(true);
+  pointer(panel,'pointerleave'); await settle(); visible(false);
+  pointer(icon,'pointerenter'); await settle(); visible(true);
+  pointer(icon,'pointerleave'); scroll(0); await settle(); visible(true);
+  scroll(100); pointer(icon,'pointerenter'); await settle(); visible(true);
+  icon.click(); pointer(icon,'pointerleave'); await settle(); visible(true);
+  q('.close').click(); scroll(0); visible(false);
+  assert.equal(requests.length,0);
+});
+
+test('article: touch, a brief pass, a drag or leaving the route cannot leave a preview behind', async t=>{
+  const {icon,pointer,visible,settle,api}=readingPanel(t,200);
+  pointer(icon,'pointerenter',{pointerType:'touch'}); await settle(); visible(false);
+  pointer(icon,'pointerenter'); pointer(icon,'pointerleave'); await settle(); visible(false);
+  icon.setPointerCapture=()=>{};
+  pointer(icon,'pointerenter'); await settle(); visible(true);
+  pointer(icon,'pointerdown',{buttons:1}); pointer(icon,'pointermove',{clientX:80,buttons:1});
+  pointer(icon,'pointerup',{clientX:80}); visible(false);
+  pointer(icon,'pointerenter'); api.widget.setAvailable(false); await settle(); visible(false);
 });

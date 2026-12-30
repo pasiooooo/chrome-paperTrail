@@ -4,11 +4,15 @@
 
 ## Language and appearance
 
-When Paper Trail detects an article, it opens the panel without moving keyboard focus away from the page. Click the blue river icon to toggle it. The gear and the Tampermonkey **Settings** command open the same settings page. Changes are saved immediately. **Back** or `Esc` returns to your previous view.
+When Paper Trail detects an article, the panel opens at the top of the page without taking keyboard focus. Scroll down the article to tuck the panel away. Return to the top to restore the previous view. Scrolling the list inside the panel does not hide it.
+
+Hover over the blue river icon for a preview. Move into the panel to keep reading, or leave both the icon and the panel to dismiss the preview. Click the icon during a preview to keep the panel open, then click again to close it. On a touchscreen, tap the icon.
+
+The gear and the Tampermonkey **Settings** command open the same settings page. Changes are saved immediately. **Back** or `Esc` returns to your previous view.
 
 - **Appearance**: Follow browser (default), Light or Dark. Automatic mode reacts to the browser's `prefers-color-scheme` for web content, which can differ from its toolbar theme.
 - **Language**: Follow browser (default), English or 简体中文. Chinese browser locales select Simplified Chinese, other locales select English. Menus, prompts, CSV and Excel headings and worksheet names follow this choice.
-- **Open automatically** (on by default): show the panel once per detected paper page. If you close it, switching tabs or a metadata update will not reopen it. Turn this off for manual opening. Tracking and Zotero lookup are independent of this option.
+- **Open automatically** (on by default): if you close the panel manually, returning to the top, switching tabs or a metadata update will not reopen it. Turn this off to stop the panel following the page. You can still click the icon or hover to preview. Tracking and Zotero lookup are independent of this option.
 - **Online school icons**: turn off new icon and registry lookups. Cached results remain available offline.
 - **[Zotero lookup](#zotero-lookup)**: My Library (default), My Library and groups, or Off.
 - **[WebDAV sync](#webdav-sync)**: off by default. Select **Manage in Library** to configure this device or check sync status.

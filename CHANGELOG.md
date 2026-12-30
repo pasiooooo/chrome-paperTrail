@@ -1,5 +1,6 @@
 # Changelog
 
+[0.18.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.1
 [0.18.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.0
 [0.17.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.17.0
 [0.16.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.16.0
@@ -28,6 +29,20 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.18.1] - 2026-12-30
+
+### English
+
+- With **Open automatically** on, the floating panel now hides as you scroll down an article and restores your previous view at the top. Scrolling inside the panel does not hide it. If you close it manually, it stays closed when you return to the top.
+- Hover over the blue river icon to preview the panel. Move into the panel to keep reading, move away from both to dismiss it, or click the icon to keep it open. Hover previews also work with automatic opening off.
+- Reload open article tabs after updating. No new permissions or history migration are needed.
+
+### 简体中文
+
+- 开启“自动展开”后，向下滚动论文正文时悬浮面板会收起，回到页顶时恢复原来的视图。滚动面板内的列表不会将它收起。手动关闭后，回到页顶也不会自动重开。
+- 鼠标悬停在蓝色河流图标上可临时预览。移入面板可继续阅读，移出图标和面板后预览收起，点击图标则保持展开。关闭“自动展开”后仍可悬停预览。
+- 更新后请刷新已打开的论文标签页。无需新增权限或迁移历史记录。
 
 ## [0.18.0] - 2026-12-30
 
