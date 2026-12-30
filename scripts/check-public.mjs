@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-const git = (...args) => execFileSync('git', args);
+const git = (...args) => execFileSync('git', args, { maxBuffer: 8 * 1024 * 1024 });
 const staged = process.argv.includes('--staged');
 const paths = staged
   ? git('diff', '--cached', '--name-only', '--diff-filter=ACMRT', '-z')

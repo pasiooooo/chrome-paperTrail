@@ -81,7 +81,7 @@ test('the Australian flag is local vector art and the directory exposes city, re
   assert.match(art,/<rect/);assert.equal(art.match(/<polygon/g).length,6);
   assert.doesNotMatch(art,/https?:|<text/);
   assert.doesNotMatch(source,/flag\.dataset\.symbol|127397/);
-  const raw='University of Western Australia, Crawley WA 6009, Australia';
+  const raw='Example University, Perth WA 6000, Australia';
   const author={name:'Example',affiliations:[raw]};
   const rows=[{key:'1',authorDetails:[author,author]},{key:'2',authorDetails:[author]}];
   const before=structuredClone(rows);
@@ -89,7 +89,7 @@ test('the Australian flag is local vector art and the directory exposes city, re
     const entries=api.libraryDirectory(rows,'location',locale);
     assert.deepEqual(Array.from(entries,entry=>entry.kind),['city','region','country']);
     assert.deepEqual(Array.from(entries,entry=>entry.shown),locale==='en'
-      ? ['Crawley','Western Australia','Australia'] : ['克劳利','西澳大利亚州','澳大利亚']);
+      ? ['Perth','Western Australia','Australia'] : ['珀斯','西澳大利亚州','澳大利亚']);
     for (const entry of entries) {
       assert.equal(entry.count,2);
       assert.equal(api.affiliationView(rows,'location',entry.label,'all',entry).rows.length,2);

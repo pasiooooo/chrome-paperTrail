@@ -28,7 +28,7 @@ function check(source, tag) {
 const [target, asset = file] = process.argv.slice(2);
 if (target === '--history') {
   // Check the actual early commits, which predate the CI workflow.
-  const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
   const commits = git('rev-list', '--reverse', 'HEAD', '--', file).trim().split('\n');
   const versions = new Set();
   for (const sha of commits) {

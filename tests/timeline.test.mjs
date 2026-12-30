@@ -128,13 +128,16 @@ test('a country, a state and namesake schools retain separate detail targets', (
 });
 
 test('city shorthand and region codes use position, explicit kind and country', () => {
+  const [foreign]=api.authorUnits({affiliations:['Example University, BJ, France']});
+  assert.equal(foreign.addressNote,'BJ');
+  assert.deepEqual(Array.from(foreign.locations,p=>p.kind),['country']);
   for (const [address,locality,en,zh] of [
-    ['University Park, PA, USA','University Park','Pennsylvania','宾夕法尼亚州'],
+    ['University Park, PA, USA','','Pennsylvania','宾夕法尼亚州'],
     ['New York, NY, USA','New York','New York State','纽约州'],
     ['LA, USA','','Los Angeles','洛杉矶'],['Baton Rouge, LA, USA','Baton Rouge','Louisiana','路易斯安那州'],
     ['Seattle, WA, USA','Seattle','Washington State','华盛顿州'], ['Perth, WA, Australia','Perth','Western Australia','西澳大利亚州'],
     ['Victoria, BC, Canada','Victoria','British Columbia','不列颠哥伦比亚省'],['BJ, China','','Beijing','北京'],
-    ['BJ, France','','BJ','BJ'], ['北京市, 中国','','Beijing','北京'],
+    ['北京市, 中国','','Beijing','北京'],
   ]) {
     const [unit]=api.authorUnits({affiliations:[`Example University, ${address}`]});
     assert.equal(unit.locality,locality,address);

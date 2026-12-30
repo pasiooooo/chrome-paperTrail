@@ -274,7 +274,9 @@ test('duplicate publisher address formats collapse to a parent, one region and a
   const author = { affiliations:[raw,line.replace('G 3','G')],affiliationDetails:[{raw,name:raw,locations:[{name:'University Park'},{name:'PA'},{name:'USA'}]}] };
   const units = api.authorUnits(author);
   assert.equal(units.length,1); const [u] = units;
-  assert.equal(u.name,'Example State University'); assert.equal(u.locality,'University Park'); assert.equal(u.postal,'16802');
+  assert.equal(u.name,'Example State University'); assert.equal(u.locality,''); assert.equal(u.postal,'16802');
+  assert.equal(u.addressNote,'University Park');
+  assert.equal(api.affiliationView([{authorDetails:[author]}],'location','University Park').rows.length,0);
   assert.equal(u.description,'Materials Science, River Institute and G 3 Center');
   assert.deepEqual(Array.from(u.locations,p=>p.name),['PA','United States']);
   assert.equal(api.affiliationView([{authorDetails:[author]}],'location','USA').rows.length,1);

@@ -1,5 +1,6 @@
 # Changelog
 
+[0.17.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.17.0
 [0.16.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.16.0
 [0.15.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.15.0
 [0.14.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.14.0
@@ -26,6 +27,23 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.17.0] - 2026-12-29
+
+### English
+
+- City and first-level region links now require a match in the bundled geographic data. Campus and postal labels such as Penn State’s University Park remain visible without being counted or exported as cities. Existing addresses are rechecked locally, without a new visit or network permission.
+- A folded map identifies states and provinces alongside the city skyline. Cities with the same name in different states have separate counts and detail pages.
+
+- The Library tab can now batch-export saved papers to Zotero My Library. It reads existing top-level items to skip exact DOI/URL duplicates, asks for Zotero 10+ local write authorization only after confirmation, and sends journal-article metadata in batches of 50.
+
+### 简体中文
+
+- 城市和一级行政区须匹配内置地名数据才生成地点链接。宾州州立大学的 University Park 等校区邮寄名称保留原文，不计入城市，也不填入导出的城市列。旧地址在本机重新校验，不新增访问或网络权限。
+
+- 州、省和相应地区使用折页地图图标，城市保留楼宇图标。不同州省的同名城市分别计数，详情页按所属行政区筛选。
+- 独立论文库现在可以批量导出到 Zotero 个人库。脚本会先读取已有顶层条目并按 DOI/网址跳过重复项，确认后才申请 Zotero 10+ 本地写入授权，并按每批 50 篇发送论文元数据。
+
 
 ## [0.16.0] - 2026-12-29
 

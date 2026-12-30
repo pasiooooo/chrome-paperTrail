@@ -75,9 +75,12 @@ test('replayed source fields stay stable; first and corresponding credit are loc
 });
 
 test('the cache follows live history generations, and different campuses and countries keep distinct addresses',()=>{
-  const sites=[['Toronto ON M5S 1A1, Canada','Toronto','CA'],['London, UK','London','GB'],['Crawley WA 6009, Australia','Crawley','AU'],['Boulder CO, USA','Boulder','US'],['Minneapolis MN, USA','Minneapolis','US']];
+  const sites=[['Toronto ON M5S 1A1, Canada','Toronto','CA'],['London, UK','London','GB'],['Perth WA 6000, Australia','Perth','AU'],['Boulder CO, USA','Boulder','US'],['Minneapolis MN, USA','Minneapolis','US']];
   const author={name:names[0],affiliations:sites.map(([place])=>'Example University, '+place)};
   const rows=[{key:'a',authorDetails:[author]}];api.use(rows);
+  author.affiliations.push('Example University, Crawley WA 6009, Australia');
+  assert.equal(api.authorUnits(author).length,sites.length+1);
+  assert.equal(api.affiliationView(rows,'location','Crawley','all',{kind:'city',country:'AU'}).rows.length,0);
   for(const [,name,country] of sites) {
     const context={kind:'city',country};
     const view=api.affiliationView(rows,'location',name,'all',context);
@@ -102,7 +105,7 @@ test('mixed repeats collapse only when every position follows the same run and p
   }
 });
 
-test('flattened address copies are redundant, but other campuses, hospitals and unknown cities survive', () => {
+test('flattened copies are redundant; unknown localities survive as text, not cities', () => {
   for (const city of ['Zurich', 'Fictional Borough']) for (const group of ['Water Group', 'Field Research Team']) {
     const org = 'Department of Geology';
     const raw = `${org}, ${group}, ${city}, Switzerland`;
@@ -113,7 +116,8 @@ test('flattened address copies are redundant, but other campuses, hospitals and 
       assert.deepEqual(roster(units).sort(), [org, hospital]);
       const unit = units.find(u => u.name === org);
       assert.equal(unit.description, group);
-      assert.deepEqual(Array.from(unit.locations, p => p.name), [city, 'Switzerland']);
+      assert.deepEqual(Array.from(unit.locations, p => p.name), city === 'Zurich' ? [city, 'Switzerland'] : ['Switzerland']);
+      if (city !== 'Zurich') assert.equal(unit.addressNote, city);
     }
   }
 });
@@ -167,7 +171,8 @@ test('company suffixes and university names cannot become a campus or locality o
   ];
   for (const [raw, name, city] of rows) {
     const [unit] = api.authorUnits({ affiliations:[raw] });
-    assert.equal(unit.name, name); assert.equal(unit.raw, raw); assert.equal(unit.locations[0].name, city);
+    assert.equal(unit.name, name); assert.equal(unit.raw, raw); assert.equal(unit.addressNote, city);
+    assert.deepEqual(Array.from(api.directoryPlaces(unit), p => p.kind), ['country']);
   }
 });
 

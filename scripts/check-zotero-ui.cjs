@@ -53,6 +53,7 @@ test('library: show the connection, retry without a paper, translate and cancel 
   const {q, requests, choose, reply, api} = page(t, library, 'zh');
   const indicator = q('.zotero-indicator'), status = q('.zotero-status'), retry = status.querySelector('button');
   assert.equal(q('#zotero-setting input[type="file"]'), null);
+  assert.equal(q('[data-action="zotero"]').textContent, '导出到 Zotero');
   assert.equal(indicator.dataset.state, 'checking');
   assert.equal(retry.disabled, true);
   await reply(types);
@@ -153,4 +154,31 @@ test('author evidence and visit logs can be open together while navigating city 
   assert.equal(q('.venue-summary h2').textContent,'London');assert.ok(q('.venue-summary .city-icon svg'));
   q('.author-back').click();assert.ok(q('.unit-evidence').open);assert.ok(q('details.visit-log').open);
   assert.equal(root.activeElement.dataset.kind,'city');
+});
+
+test('address labels are not city links; state and province icons navigate and restore focus', t=>{
+  const rows=['Pennsylvania State University, University Park, PA 16802, USA',
+    'Example University, 湖北省武汉市 430000, 中国'].map((line,i)=>({
+    key:'paper'+i,title:'Example '+i,authors:['Author '+i],authorDetails:[{name:'Author '+i,affiliations:[line]}],
+    visitCount:1,firstSeenAt:'2026-01-02T00:00:00Z',lastSeenAt:'2026-01-02T00:00:00Z',
+  }));
+  for (const locale of ['zh','en']) {
+    const {q,w,root}=page(t,'https://journal.example/article/demo',locale,'off',rows);
+    q('.author-button').click();
+    assert.equal(q('.unit-address .address-note').textContent,'University Park');
+    assert.equal(q('.unit-address [data-kind=city]'),null);
+    const region=q('.unit-address [data-kind=region]');
+    assert.equal(region.textContent,locale==='zh'?'宾夕法尼亚州':'Pennsylvania');
+    region.querySelector('.region-icon svg[aria-hidden=true]').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
+    assert.ok(q('.venue-summary h2 .region-icon svg'));
+    assert.equal(q('.venue-summary h2').textContent,region.textContent);
+    q('.author-back').click();assert.equal(root.activeElement.dataset.kind,'region');
+    q('.author-back').click();root.querySelectorAll('.author-button')[1].click();
+    assert.equal(q('.unit-address [data-kind=region]').textContent,locale==='zh'?'湖北省':'Hubei');
+    assert.ok(q('.unit-address [data-kind=city] .city-icon'));
+    assert.equal(q('.unit-address [data-kind=country] .region-icon'),null);
+    q('.unit-address [data-kind=city]').click();
+    assert.ok(q('.venue-summary h2 .city-icon'));
+    assert.ok(q('.venue-summary [data-kind=region] .region-icon'));
+  }
 });

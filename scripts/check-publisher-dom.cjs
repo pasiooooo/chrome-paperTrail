@@ -234,7 +234,8 @@ test('Science RDFa: linked author details survive card order, repeated bylines a
     });
     const units = people.map(a => structuredClone(api.authorUnits(a)));
     assert.deepEqual(units.map(us => us.map(u => u.name)), [['River University'],['Geological Survey'],['Università di Esempio','River University']]);
-    assert.deepEqual(units.map(us => us[0].locations.map(p => p.code || p.name)), [['University Park','US'], ['Utrecht','NL'], ['Roma','IT']]);
+    assert.deepEqual(units.map(us => us[0].locations.map(p => p.code || p.name)), [['US'], ['Utrecht','NL'], ['Roma','IT']]);
+    assert.equal(units[0][0].addressNote,'University Park');
     assert.match(units[0][0].description, /Department One/);
     assert.match(units[0][0].description, /Department Two/);
   }
@@ -303,7 +304,8 @@ test('parallel title blocks select one roster and keep author references local t
     assert.deepEqual(r.authorDetails.map(a=>a.emails),[[],[address]]);
     assert.deepEqual(r.authorDetails.map(a=>a.isCorrespondingAuthor),[false,true]);
     const units=api.authorUnits(r.authorDetails[0]);assert.equal(units[0].name,'测试研究中心');
-    assert.equal(units[0].locations[0].name,'大理');assert.equal(units[0].postal,'671000');assert.equal(units[1].name,lang+' University');
+    assert.equal(units[0].locality,'大理');assert.equal(units[0].locations[0].name,'云南');
+    assert.equal(units[0].postal,'671000');assert.equal(units[1].name,lang+' University');
   }
 });
 
@@ -314,7 +316,7 @@ test('numbered Chinese bylines preserve repeated school departments and do not t
   const r=read();assert.deepEqual(r.authors,['李明','王宁','赵平']);
   assert.ok(r.authorDetails.every(a=>!a.isCorrespondingAuthor&&a.affiliations.length===2));
   const dept=api.authorUnits(r.authorDetails[1]);assert.equal(dept.length,1);assert.equal(dept[0].name,'示例大学');
-  assert.match(dept[0].description,/实验室.*乙学院/);assert.equal(dept[0].locations[0].name,'成都');
+  assert.match(dept[0].description,/实验室.*乙学院/);assert.equal(dept[0].locality,'成都');assert.equal(dept[0].locations[0].name,'四川');
   const single=fixture(t,'<table><tr><td class="J_author_cn">李 明*，王宁</td></tr><tr><td class="J_author_dizhi">（示例大学，成都 610000）</td></tr></table>','journal.example','').read();
   assert.deepEqual(single.authorDetails.map(a=>a.affiliations),[['示例大学，成都 610000'],['示例大学，成都 610000']]);
 });

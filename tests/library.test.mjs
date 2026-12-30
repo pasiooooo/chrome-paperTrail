@@ -99,18 +99,20 @@ test('local campuses distinguish exact identities in both languages, without rew
   assert.equal(api.displayName('institution','UCD','zh',{country:'IE'}),'UCD');
 });
 
-test('postal regions are country-specific, Crawley is translated and University Park stays a locality', () => {
+test('suburbs and campus postal labels stay readable without entering the city directory', () => {
   for(const suffix of ['Crawley WA 6009, Australia','Crawley, WA 6009 Australia','Crawley, W.A. 6009, AUS','Crawley, WA 6009, AU, Australia','Crawley, WA 6009, Australia (AU)']) {
     const [unit]=api.authorUnits(byline('University of Western Australia, '+suffix));
-    assert.equal(unit.locality,'Crawley'); assert.equal(unit.postal,'6009');
+    assert.equal(unit.locality,''); assert.equal(unit.addressNote,'Crawley'); assert.equal(unit.postal,'6009');
     const target={kind:'region',country:'AU'};
     assert.equal(api.displayName('location',unit.locations[0].name,'zh',target),'西澳大利亚州');
     assert.equal(unit.locations[1].code,'AU');
   }
   assert.equal(api.displayName('location','Crawley','zh'),'克劳利');
   const [psu]=api.authorUnits(byline('Pennsylvania State University, University Park PA 16802, USA'));
-  assert.equal(psu.name,'Pennsylvania State University'); assert.equal(psu.locality,'University Park');
-  assert.equal(api.displayName('location',psu.locality,'zh'),'University Park');
+  assert.equal(psu.name,'Pennsylvania State University'); assert.equal(psu.locality,'');
+  assert.equal(psu.addressNote,'University Park');
+  const rows=[{key:'1',authorDetails:[byline(psu.raw),byline('University of Western Australia, Crawley WA 6009, Australia')]}];
+  assert.deepEqual(Array.from(api.libraryDirectory(rows,'location','en'),r=>r.kind),['region','country','region','country']);
   const [canada]=api.authorUnits(byline('University of Toronto, Toronto ON M5S 1A1, Canada'));
   assert.equal(canada.locality,'Toronto'); assert.equal(canada.postal,'M5S 1A1');
 });
