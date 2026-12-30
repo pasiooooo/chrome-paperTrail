@@ -1,5 +1,6 @@
 # Changelog
 
+[0.18.2]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.2
 [0.18.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.1
 [0.18.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.0
 [0.17.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.17.0
@@ -29,6 +30,18 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.18.2] - 2026-12-30
+
+### English
+
+- Orbit Phase replaces the river icon and its notification dot. The orbit is open by default, breaks into a spark on a first visit, and closes around a check when Zotero finds an exact match. The match takes priority, even when the panel is collapsed.
+- The same 32 px button still supports dragging, hover previews and `Shift`-click or `Shift+Enter` to open a matched item. Reload open article tabs after updating. No new permissions or history migration are required.
+
+### 简体中文
+
+- Orbit Phase 取代河流图标和角标。默认显示开放轨道，首次记录论文时显示断轨火花，Zotero 精确匹配后显示闭环勾选。匹配状态优先，面板收起时也能看到。
+- 仍使用原来的 32 像素按钮，支持拖动、悬停预览，以及 `Shift` 单击或 `Shift+Enter` 打开匹配条目。更新后请刷新已打开的论文标签页，无需新增权限或迁移历史记录。
 
 ## [0.18.1] - 2026-12-30
 

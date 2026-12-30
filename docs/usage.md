@@ -6,7 +6,9 @@
 
 When Paper Trail detects an article, the panel opens at the top of the page without taking keyboard focus. Scroll down the article to tuck the panel away. Return to the top to restore the previous view. Scrolling the list inside the panel does not hide it.
 
-Hover over the blue river icon for a preview. Move into the panel to keep reading, or leave both the icon and the panel to dismiss the preview. Click the icon during a preview to keep the panel open, then click again to close it. On a touchscreen, tap the icon.
+The **Orbit Phase** icon shows an open arc by default. A broken arc with a spark marks a paper first recorded on this visit. Returning to a paper already in your history shows the open arc. An exact Zotero match takes priority: the orbit closes and a check appears in the center. Opening or closing the panel does not change the icon's meaning.
+
+Hover over the orbit for a preview. Move into the panel to keep reading, or leave both the icon and the panel to dismiss the preview. Click the icon during a preview to keep the panel open, then click again to close it. On a touchscreen, tap the icon.
 
 The gear and the Tampermonkey **Settings** command open the same settings page. Changes are saved immediately. **Back** or `Esc` returns to your previous view.
 
@@ -19,7 +21,7 @@ The gear and the Tampermonkey **Settings** command open the same settings page. 
 
 Preferences are saved separately from your history. Article titles, author names and JSON keys stay unchanged. The menu uses [Tampermonkey 5.0+ command IDs](https://www.tampermonkey.net/documentation.php?q=GM_registerMenuCommand).
 
-Drag the small river icon to move it. Its single click target stays the same size when a Zotero match arrives. Resize the floating panel from the top, left edge or unmarked upper-left corner. Closing and reopening preserves adjustments on this page. **Reloading restores the default position and size** without changing **Open automatically**. With the icon or resize area focused, use arrow keys to adjust, `Shift` for finer steps and `Home` to reset. Double-click a resize area to reset the size.
+Drag the orbit icon to move it. Its single click target stays the same size when a Zotero match arrives. Resize the floating panel from the top, left edge or unmarked upper-left corner. Closing and reopening preserves adjustments on this page. **Reloading restores the default position and size** without changing **Open automatically**. With the icon or resize area focused, use arrow keys to adjust, `Shift` for finer steps and `Home` to reset. Double-click a resize area to reset the size.
 
 ## Find a paper again
 
@@ -59,7 +61,7 @@ Tampermonkey’s [Script Sync](https://www.tampermonkey.net/faq.php?locale=en&q=
 
 1. Run Zotero Desktop on this computer. In **Settings → Advanced → Miscellaneous**, check **Allow other applications on this computer to communicate with Zotero** (local API). If it is already enabled, leave it on. If Tampermonkey asks, allow `127.0.0.1` for this feature and reload the paper tab.
 2. Hover over the header **Z** for its status. With no item link, click it for settings. **Gear → Zotero lookup → Test connection** reads only built-in item types and never changes the last paper match. A connected API alone does not mean the paper is saved.
-3. A red **Z** in the header and a dot on the river icon mean a live match. Click the **Z**, or `Shift`-click the river icon (`Shift+Enter` when focused) to open the item. Chrome may ask to open `zotero://` links. The script never opens Zotero automatically.
+3. A red **Z** in the header and a closed orbit with a check mean a live match. Click the **Z**, or `Shift`-click the orbit icon (`Shift+Enter` when focused) to open the item. Chrome may ask to open `zotero://` links. The script never opens Zotero automatically.
 4. After saving a paper, return to the article or use **Gear → Zotero lookup → Check now**. **My Library and groups** checks groups after the personal library. **Off** stops lookups and removes the item link.
 
 Paper Trail checks the current article only through Zotero’s local API. It looks for the full DOI first and can also match the normalized canonical or current page URL. A conflicting DOI rules out a URL match. Titles, citations, notes, attachments and deleted items alone never qualify. The script does not scan your history or search for items from the library tab.

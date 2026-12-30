@@ -34,7 +34,8 @@ function page(t, url, locale, scope = 'personal', rows = [], articleY) {
     if (libraryMode) routeActive = false;
     else currentPaper = trackedRecord = { key: 'doi:10.5555/demo', doi: '10.5555/demo' };
     ${articleY == null ? 'createWidget().openLibrary();' : 'loadRecords(); createWidget().autoOpen();'}
-    return { widget, get pending() { return zoteroCheck?.probe?.pending || zoteroCheck?.pending; } };
+    return { widget, trackCurrentPage, get papers() { return records; },
+      get pending() { return zoteroCheck?.probe?.pending || zoteroCheck?.pending; } };
   `));
   const q = selector => root.querySelector(selector);
   const choose = (id, value) => {
@@ -91,6 +92,7 @@ test('article: an exact match alone shows the red Z; no match is still connected
   assert.equal(q('.zotero-indicator').dataset.state, 'connected');
   assert.match(q('#zotero-help').textContent, /no exact match/i);
   assert.equal(q('.zotero-link'), null);
+  assert.equal(q('.launcher .button').dataset.phase,'trace');
   assert.equal(retry.textContent, 'Check now');
   retry.click(); await reply([{key:'ITEM2345',data:{itemType:'journalArticle', DOI:'10.5555/demo'}}]);
   assert.match(q('#zotero-help').textContent, /saved in Zotero/);
@@ -100,6 +102,7 @@ test('article: an exact match alone shows the red Z; no match is still connected
     assert.equal(q('.zotero-indicator').dataset.state, 'unavailable');
     assert.equal(q('.zotero-link'), null);
     assert.equal(q('.launcher .button').hasAttribute('data-match'), false);
+    assert.equal(q('.launcher .button').dataset.phase,'trace');
     assert.match(q('#zotero-help').textContent, /Tampermonkey/);
   }
   assert.equal(requests.length, 4);
@@ -130,14 +133,50 @@ test('one quiet launcher keeps the shortcut and the header link only for a match
   assert.equal(q('.zotero-link'),indicator);assert.equal(root.querySelectorAll('a[href^="zotero:"]').length,1);
   assert.equal(indicator.getAttribute('role'),null);assert.match(indicator.getAttribute('aria-label'),/打开对应条目/);
   assert.ok(indicator.querySelector('svg'));assert.equal(launcher.dataset.match,'matched');
+  assert.equal(launcher.dataset.phase,'linked');
   const hits=[];indicator.addEventListener('click',e=>{e.preventDefault();hits.push(indicator.href)});
   launcher.dispatchEvent(new w.MouseEvent('click',{shiftKey:true}));
   launcher.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',shiftKey:true}));
   assert.deepEqual(hits,Array(2).fill('zotero://select/library/items/ITEM2345'));
   assert.equal(q('.panel').classList.contains('settings-open'),false);
   choose('zotero','off');assert.equal(launcher.hasAttribute('data-match'),false);assert.ok(!indicator.hasAttribute('href'));
+  assert.equal(launcher.dataset.phase,'trace');
   assert.equal(indicator.getAttribute('role'),'button');indicator.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
   assert.ok(q('.panel').classList.contains('settings-open'));
+});
+
+test('Orbit Phase follows the first record and exact Zotero match, not panel visibility or metadata refresh', async t=>{
+  const url='https://journal.example/doi/10.5555/demo';
+  const article = rows => {
+    const tab=page(t,url,'en','off',rows,0);
+    tab.w.document.head.insertAdjacentHTML('beforeend', '<meta name="citation_title" content="Study"><meta name="citation_doi" content="10.5555/demo"><meta name="citation_author" content="Example Author">');
+    return tab;
+  };
+  const {q,w,api,choose,reply,requests}=article([]);
+  const icon=q('.launcher .button');
+  assert.equal(icon.dataset.phase,'trace');
+  await api.trackCurrentPage();
+  assert.equal(icon.dataset.phase,'fresh');
+  assert.match(icon.getAttribute('aria-description'),/first recorded/i);
+  q('.close').click();
+  w.document.head.insertAdjacentHTML('beforeend','<meta name="citation_journal_title" content="Example Journal">');
+  await api.trackCurrentPage();
+  assert.equal(api.papers[0].journal,'Example Journal');
+  assert.equal(api.papers[0].visitCount,1);
+  assert.equal('fresh' in api.papers[0],false);
+  assert.equal(icon.dataset.phase,'fresh');
+  assert.equal(requests.length,0);
+  choose('zotero','personal');
+  await reply([{key:'ITEM2345',data:{itemType:'journalArticle',DOI:'10.5555/demo'}}]);
+  assert.equal(icon.dataset.phase,'linked');
+  assert.equal(icon.getAttribute('aria-expanded'),'false');
+  choose('zotero','off');
+  assert.equal(icon.dataset.phase,'fresh');
+  const again=article(structuredClone(api.papers));
+  await again.api.trackCurrentPage();
+  assert.equal(again.api.papers[0].visitCount,2);
+  assert.equal(again.q('.button').dataset.phase,'trace');
+  assert.equal(again.q('.button').getAttribute('aria-expanded'),'true');
 });
 
 test('author evidence and visit logs can be open together while navigating city links and returning',async t=>{

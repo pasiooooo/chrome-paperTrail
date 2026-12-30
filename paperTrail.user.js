@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.18.1
+// @version      0.18.2
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
-// @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJibHVlIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNTNhY2ZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3NjdkZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiByeD0iMjguOCIgZmlsbD0idXJsKCNibHVlKSIvPgogIDxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik03NyAxNkMzMSAxNyAxMiAzMyA0MiA0OVM2MSA2NyAxNyA4MEM2NiA3OSA4NiA2MiA1NiA0NlMzNSAyOSA3NyAxNloiLz4KICA8Y2lyY2xlIGZpbGw9IiNmZmYiIGN4PSIyNiIgY3k9IjU3IiByPSI1LjUiLz4KPC9zdmc+Cg==
+// @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDMyIDMyIj4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxjaXJjbGUgY2xhc3M9Im9yYml0LWNvcmUiIGN4PSIxNiIgY3k9IjE2IiByPSI1LjIiIGZpbGw9IiMyOTM0MzYiLz4KICA8cGF0aCBjbGFzcz0ib3JiaXQtb3BlbiIgZD0iTTUgMTZjMC01LjQgNC45LTkuNiAxMS05LjZzMTEgNC4yIDExIDkuNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjM2M3ZTlkIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+CiAgPHBhdGggY2xhc3M9Im9yYml0LXNwYXJrIiBkaXNwbGF5PSJub25lIiBkPSJtMjQuNCA4LjMgMS40IDMuMiAzLjIgMS40LTMuMiAxLjQtMS40IDMuMi0xLjQtMy4yLTMuMi0xLjQgMy4yLTEuNHoiIGZpbGw9IiNjNjVhNDMiLz4KICA8cGF0aCBjbGFzcz0ib3JiaXQtY29tcGxldGUiIGRpc3BsYXk9Im5vbmUiIGQ9Ik01IDE2YzAtNS40IDQuOS05LjYgMTEtOS42czExIDQuMiAxMSA5LjYtNC45IDkuNi0xMSA5LjZTNSAyMS40IDUgMTZaIiBmaWxsPSJub25lIiBzdHJva2U9IiMzYzdlOWQiIHN0cm9rZS13aWR0aD0iMS41Ii8+CiAgPHBhdGggY2xhc3M9Im9yYml0LWNoZWNrIiBkaXNwbGF5PSJub25lIiBkPSJtMTMuNSAxNiAxLjggMS44IDMuNS00IiBmaWxsPSJub25lIiBzdHJva2U9IiMzYzdlOWQiIHN0cm9rZS13aWR0aD0iMS4xNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+Cjwvc3ZnPgo=
 // @homepageURL  https://github.com/pasiooooo/chrome-paperTrail
 // @supportURL   https://github.com/pasiooooo/chrome-paperTrail/issues
 // @updateURL    https://github.com/pasiooooo/chrome-paperTrail/releases/latest/download/paperTrail.user.js
@@ -3114,6 +3114,7 @@
       zoteroScope: 'Zotero lookup', zoteroPersonal: 'My Library', zoteroGroups: 'My Library and groups', zoteroOff: 'Off',
       zoteroOpen: 'Saved in Zotero · Open item', zoteroRefresh: 'Check now',
       quickZotero: 'Shift+click or Shift+Enter to open the matched Zotero item.',
+      orbitFresh: 'First recorded on this page.', orbitTrace: 'In your reading history.',
       zoteroTest: 'Test connection', zoteroChecked: 'Last checked',
       zoteroExport: 'Export to Zotero', zoteroExporting: 'Exporting to Zotero…', zoteroPreparing: 'Checking Zotero items…',
       zoteroConfirm: (create, skip, invalid) => `Create ${create} journal article${create === 1 ? '' : 's'} in Zotero My Library?${skip ? `\n\n${skip} exact item${skip === 1 ? '' : 's'} will be skipped.` : ''}${invalid ? `\n${invalid} record${invalid === 1 ? '' : 's'} has no DOI or safe URL and will be ignored.` : ''}`,
@@ -3215,6 +3216,7 @@
       zoteroScope: 'Zotero 核对', zoteroPersonal: '个人库', zoteroGroups: '个人库和群组库', zoteroOff: '关闭',
       zoteroOpen: '已存入 Zotero · 打开对应条目', zoteroRefresh: '立即核对',
       quickZotero: '按住 Shift 单击或按 Shift+Enter 打开匹配的 Zotero 条目。',
+      orbitFresh: '刚刚首次记录了这篇论文。', orbitTrace: '阅读历史中已有这篇论文。',
       zoteroTest: '检测连接', zoteroChecked: '上次检测',
       zoteroExport: '导出到 Zotero', zoteroExporting: '正在导出到 Zotero…', zoteroPreparing: '正在核对 Zotero 条目…',
       zoteroConfirm: (create, skip, invalid) => `将 ${create} 篇论文创建到 Zotero 个人库吗？${skip ? `\n\n会跳过 ${skip} 篇已按 DOI 或网址匹配的条目。` : ''}${invalid ? `\n将忽略 ${invalid} 篇没有 DOI 或安全网址的记录。` : ''}`,
@@ -4944,11 +4946,18 @@
         .launcher, .panel, .toast { position: fixed; z-index: 2147483647; right: 18px; bottom: 18px; }
         .launcher { inset: 0 auto auto 0; width: ${launcherSize}px; height: ${launcherSize}px; }
         .button { display: grid; place-items: center; width: 100%; height: 100%; position: relative; padding: 0; border: 0; border-radius: 9px; background: transparent; cursor: grab; touch-action: none; user-select: none; }
-        .button svg { width: 24px; height: 24px; pointer-events: none; opacity: .66; }
-        .button[data-match]::after { content: ''; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border: 1.5px solid var(--surface); border-radius: 50%; background: var(--zotero); pointer-events: none; }
-        .button:focus-visible svg, .button[aria-expanded="true"] svg, .button:active svg { opacity: 1; }
+        .button svg { width: 32px; height: 32px; pointer-events: none; }
+        :host([data-theme="dark"]) .orbit-core { fill: #e0edf0; }
+        :host([data-theme="dark"]) :is(.orbit-open, .orbit-complete, .orbit-check) { stroke: #88c2ff; }
+        :host([data-theme="dark"]) .orbit-spark { fill: #ff997e; }
+        .button[data-phase="fresh"] .orbit-open { stroke-dasharray: 13 8; }
+        .button[data-phase="fresh"] .orbit-spark { display: inline; }
+        .button[data-phase="linked"] .orbit-open { display: none; }
+        .button[data-phase="linked"] :is(.orbit-complete, .orbit-check) { display: inline; }
+        .button[data-phase="linked"] .orbit-core { fill: #e0edf0; stroke: #3c7e9d; stroke-width: 1.35; }
+        :host([data-theme="dark"]) .button[data-phase="linked"] .orbit-core { fill: var(--surface); stroke: #88c2ff; }
         .button:active { cursor: grabbing; background: var(--pressed); }
-        @media (hover:hover) and (pointer:fine) { .button:hover svg { opacity: 1; } .button:hover { background: var(--surface); } }
+        @media (hover:hover) and (pointer:fine) { .button:hover { background: var(--surface); } }
         .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
         .panel { bottom: 72px; width: min(660px, calc(100vw - 36px)); max-height: min(100vh - 92px, 740px); overflow: auto; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 40px #112c5130; font-size: 14px; line-height: 1.5; }
         .hidden { display: none !important; }
@@ -5281,17 +5290,13 @@
       </style>
       <div class="launcher">
       <button type="button" class="button" aria-expanded="false" aria-controls="history">
-        <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+        <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 32 32">
           <title>Paper Trail</title>
-          <defs>
-            <linearGradient id="blue" x2="0" y2="1">
-              <stop stop-color="#53acff"/>
-              <stop offset="1" stop-color="#0767df"/>
-            </linearGradient>
-          </defs>
-          <rect width="96" height="96" rx="28.8" fill="url(#blue)"/>
-          <path fill="#fff" d="M77 16C31 17 12 33 42 49S61 67 17 80C66 79 86 62 56 46S35 29 77 16Z"/>
-          <circle fill="#fff" cx="26" cy="57" r="5.5"/>
+          <circle class="orbit-core" cx="16" cy="16" r="5.2" fill="#293436"/>
+          <path class="orbit-open" d="M5 16c0-5.4 4.9-9.6 11-9.6s11 4.2 11 9.6" fill="none" stroke="#3c7e9d" stroke-width="1.5" stroke-linecap="round"/>
+          <path class="orbit-spark" display="none" d="m24.4 8.3 1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z" fill="#c65a43"/>
+          <path class="orbit-complete" display="none" d="M5 16c0-5.4 4.9-9.6 11-9.6s11 4.2 11 9.6-4.9 9.6-11 9.6S5 21.4 5 16Z" fill="none" stroke="#3c7e9d" stroke-width="1.5"/>
+          <path class="orbit-check" display="none" d="m13.5 16 1.8 1.8 3.5-4" fill="none" stroke="#3c7e9d" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </button>
       </div>
@@ -5547,7 +5552,10 @@
       const action = href ? text.zoteroOpen : text.settings;
       zoteroIndicator.title = [label, action, zoteroTime.textContent].filter(Boolean).join(' · ');
       zoteroIndicator.setAttribute('aria-label', `${label} · ${action}`);
-      const hint = [href && text.quickZotero, text.moveIcon].filter(Boolean).join(' ');
+      const fresh = trackedRecord && currentPaper?.fresh;
+      button.dataset.phase = href ? 'linked' : fresh ? 'fresh' : 'trace';
+      const phaseHint = href ? text.quickZotero : fresh ? text.orbitFresh : trackedRecord && text.orbitTrace;
+      const hint = [phaseHint, text.moveIcon].filter(Boolean).join(' ');
       button.title = `${text.open} · ${hint}`;
       button.setAttribute('aria-description', hint);
       zoteroRefresh.textContent = result?.recordKey ? text.zoteroRefresh : text.zoteroTest;
@@ -6766,6 +6774,8 @@
         if (ref) openDetail({ type: 'author', key: ref.row.key, position: ref.index, author: ref.author }, button);
       },
       refreshIfOpen() {
+        // The launcher remains visible even when the panel or Zotero lookup is off.
+        if (!libraryMode) syncZotero();
         if (panel.classList.contains('hidden')) return;
         if (!records.length && trail.length) {
           restoreControls(trail[0]);
@@ -6987,7 +6997,9 @@
     const { record, counted } = await recordPaper(paper, { token, enrich });
     if (!record || token !== navigationToken) return;
     trackedRecord = record;
-    currentPaper = { doi: record.doi, lookupDoi: paper.lookupDoi, link: paper.link, sourceUrl: paper.sourceUrl };
+    // Fresh belongs to this navigation, not the panel's open state or a saved preference.
+    const fresh = record.visitCount === 1 && (enrich ? currentPaper?.fresh : counted);
+    currentPaper = { doi: record.doi, lookupDoi: paper.lookupDoi, link: paper.link, sourceUrl: paper.sourceUrl, fresh };
     const ui = createWidget();
     ui?.refreshIfOpen();
     ui?.autoOpen?.();

@@ -55,4 +55,8 @@ test('the manager and in-page launcher embed the README icon', () => {
   assert.equal(Buffer.from(encoded, 'base64').toString(), icon);
   const compact = svg => svg.trim().replace(/>\s+</g, '><');
   assert.equal(compact(source.match(/<svg xmlns=[^]*?<\/svg>/)[0]), compact(icon));
+  assert.match(icon,/viewBox="0 0 32 32"/);
+  assert.equal(icon.match(/<circle\b/g).length,1); // Only the orbit core, no badge.
+  for (const part of ['open','spark','complete','check']) assert.ok(icon.includes(`class="orbit-${part}"`));
+  assert.doesNotMatch(source,/\.button\[data-match\]::after/);
 });
