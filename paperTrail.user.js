@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.19.1
+// @version      0.20.0
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDMyIDMyIj4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxjaXJjbGUgY2xhc3M9Im9yYml0LWNvcmUiIGN4PSIxNiIgY3k9IjE2IiByPSI1LjIiIGZpbGw9IiMyOTM0MzYiLz4KICA8cGF0aCBjbGFzcz0ib3JiaXQtb3BlbiIgZD0iTTUgMTZjMC01LjQgNC45LTkuNiAxMS05LjZzMTEgNC4yIDExIDkuNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjM2M3ZTlkIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+CiAgPHBhdGggY2xhc3M9Im9yYml0LXNwYXJrIiBkaXNwbGF5PSJub25lIiBkPSJtMjQuNCA4LjMgMS40IDMuMiAzLjIgMS40LTMuMiAxLjQtMS40IDMuMi0xLjQtMy4yLTMuMi0xLjQgMy4yLTEuNHoiIGZpbGw9IiNjNjVhNDMiLz4KICA8cGF0aCBjbGFzcz0ib3JiaXQtY29tcGxldGUiIGRpc3BsYXk9Im5vbmUiIGQ9Ik01IDE2YzAtNS40IDQuOS05LjYgMTEtOS42czExIDQuMiAxMSA5LjYtNC45IDkuNi0xMSA5LjZTNSAyMS40IDUgMTZaIiBmaWxsPSJub25lIiBzdHJva2U9IiMzYzdlOWQiIHN0cm9rZS13aWR0aD0iMS41Ii8+CiAgPHBhdGggY2xhc3M9Im9yYml0LWNoZWNrIiBkaXNwbGF5PSJub25lIiBkPSJtMTMuNSAxNiAxLjggMS44IDMuNS00IiBmaWxsPSJub25lIiBzdHJva2U9IiMzYzdlOWQiIHN0cm9rZS13aWR0aD0iMS4xNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+Cjwvc3ZnPgo=
@@ -3353,6 +3353,7 @@
       coFirst: 'Co-first author', coCorresponding: 'Co-corresponding author', firstAuthor: 'First author', correspondingAuthor: 'Corresponding author',
       previous: 'Back', website: 'Website', noSaved: 'No papers left in this view.',
       both: 'First & corresponding', noResults: 'No papers match this role.',
+      either: 'First or corresponding', noScholars: 'No scholars match this role. Try All roles.',
       asc: 'Ascending', desc: 'Descending', unknown: 'Unspecified', more: 'Show more',
       confirmClear: 'Delete all papers and their author details? This cannot be undone.',
       confirmDelete: 'Delete this paper from your history? This cannot be undone.',
@@ -3445,6 +3446,7 @@
       coFirst: '共同第一作者', coCorresponding: '共同通讯作者', firstAuthor: '第一作者', correspondingAuthor: '通讯作者',
       previous: '返回', website: '网站', noSaved: '此页已没有记录。',
       both: '一作兼通讯', noResults: '没有符合该署名角色的论文。',
+      either: '一作或通讯', noScholars: '没有符合该署名的学者，试试“全部角色”。',
       asc: '升序', desc: '降序', unknown: '未提供', more: '显示更多',
       confirmClear: '确定清空全部论文和关联作者资料吗？此操作无法撤销。',
       confirmDelete: '确定从历史中删除这篇论文吗？此操作无法撤销。',
@@ -4324,10 +4326,11 @@
   }
 
   function hasRole(author, i, role) {
-    const first = author.isFirstAuthor ?? (i === 0);
+    const first = author.isFirstAuthor ?? (i === 0 || Boolean(author.isCoFirstAuthor));
     const corresponding = Boolean(author.isCorrespondingAuthor);
     if (role === 'first') return first;
     if (role === 'corresponding') return corresponding;
+    if (role === 'either') return first || corresponding;
     if (role === 'both') return first && corresponding;
     return true;
   }
@@ -4870,8 +4873,10 @@
     return index.memberships;
   }
 
-  function scholarEntry(group, locale) {
-    const { refs, profiles = [], lead: { author, row, index, profileKey } } = group;
+  function scholarEntry(group, locale, matched) {
+    // Keep the best known name, but open a matching byline and sort by its papers.
+    const { refs, profiles = [], lead: { author } } = group;
+    const { row, index, profileKey } = matched || group.lead;
     const aliases = unique([...refs, ...profiles].flatMap((r) => [r.author.name, ...values(r.author.aliases)]));
     const sites = unique(profiles.flatMap((p) => profileLinks(p.author).map((link) => link.label)));
     const { units, other } = profileSchools(group);
@@ -4879,18 +4884,20 @@
     const listed = unique([...names, ...other, ...units.flatMap((u) => [u.raw, u.name, schoolNames(u.name, unitCountry(u))?.zh])]);
     return { label: author.name, row, index, profileKey, caption: [...names, ...other].join(' · ') || sites.join(' · '),
       aliases: [...aliases, ...sites, ...listed, ...profiles.map((p) => p.key)].join(' '),
-      lastSeenAt: profiles.reduce((last, p) => p.lastSeenAt > last ? p.lastSeenAt : last, '') };
+      lastSeenAt: matched ? '' : profiles.reduce((last, p) => p.lastSeenAt > last ? p.lastSeenAt : last, '') };
   }
 
   // Always walk the actual bylines, not a profile's representative address.
   // Rows are visited in order: repeated authors, sites and aliases on one paper
   // add evidence to the caption, but never increment that member's count twice.
-  function groupedDirectory(rows, type, locale, mode) {
+  function groupedDirectory(rows, type, locale, mode, role = 'all') {
     const people = type === 'author' && authorIndex(rows);
     const sections = new Map();
     for (const row of rows) {
       displayAuthors(row).forEach((author, i) => {
-        const person = people && people.byPaper.get(row.key)[i].group;
+        if (people && !hasRole(author, i, role)) return;
+        const slot = people && people.byPaper.get(row.key)[i];
+        const person = slot && slot.group;
         const units = authorUnits(author);
         const sourceUnits = person && !units.length ? [null] : units;
         for (const unit of sourceUnits) {
@@ -4911,7 +4918,7 @@
           const { section, members } = sections.get(key);
           const id = person || unitKey(unit);
           if (!members.has(id)) {
-            const link = person ? scholarEntry(person, locale) : school;
+            const link = person ? scholarEntry(person, locale, role === 'all' ? null : slot) : school;
             members.set(id, { lastSeenAt: '', ...link, section, id, count: 0, notes: new Set(), terms: new Set() });
           }
           const member = members.get(id);
@@ -4926,7 +4933,8 @@
       });
     }
     const entries = [];
-    if (people && mode === 'institution') {
+    // A profile can establish an affiliation but cannot establish a paper role.
+    if (people && role === 'all' && mode === 'institution') {
       for (const { group, key, target } of profileMemberships(rows, people)) {
         if (!sections.has(key)) {
           const section = catalogEntry('institution', { ...target, key, type: 'institution', caption: '' }, locale);
@@ -4938,7 +4946,7 @@
             (profileSchools(group).inferred ? messages[locale].profileDomain : messages[locale].profileAffiliations) });
       }
     }
-    if (people) {
+    if (people && role === 'all') {
       const section = sections.get('')?.section || { key: '', shown: messages[locale].unknown };
       for (const group of people.groups) if (!group.refs.length && (mode !== 'institution' || !profileSchools(group).units.length)) {
         entries.push(catalogEntry(type, { ...scholarEntry(group, locale), section, id: group, count: 0 }, locale));
@@ -4985,8 +4993,8 @@
   }
 
   // Build a directory only when it is visited. Never group people by a bare name.
-  function libraryDirectory(rows, type, locale, mode = 'none') {
-    if (mode !== 'none') return groupedDirectory(rows, type, locale, mode);
+  function libraryDirectory(rows, type, locale, mode = 'none', role = 'all') {
+    if (mode !== 'none') return groupedDirectory(rows, type, locale, mode, role);
     const entries = new Map();
     const add = (id, row, target, caption) => {
       if (!entries.has(id)) entries.set(id, { ...target, count: 0, caption, lastSeenAt: row.lastSeenAt || '' });
@@ -4997,10 +5005,11 @@
     };
     if (type === 'author') {
       for (const group of authorIndex(rows).groups) {
-        const { refs, lead: { author, row } } = group;
-        const entry = scholarEntry(group, locale);
-        const units = refs.length === 1 ? authorUnits(author) : profileUnits([...refs].sort((a,b) => a.row.key.localeCompare(b.row.key))).map((s) => s.unit);
-        const caption = unique(units.map((u) => displayName('institution', u.name, locale, affiliationTarget(u)))).join(' · ') || entry.caption || row?.title;
+        const refs = role === 'all' ? group.refs : group.refs.filter((ref) => hasRole(ref.author, ref.index, role));
+        if (role !== 'all' && !refs.length) continue;
+        const entry = scholarEntry(group, locale, role === 'all' ? null : preferredByline(refs));
+        const units = refs.length === 1 ? authorUnits(refs[0].author) : profileUnits([...refs].sort((a,b) => a.row.key.localeCompare(b.row.key))).map((s) => s.unit);
+        const caption = unique(units.map((u) => displayName('institution', u.name, locale, affiliationTarget(u)))).join(' · ') || entry.caption || entry.row?.title;
         const lastSeenAt = refs.reduce((last, r) => r.row.lastSeenAt > last ? r.row.lastSeenAt : last, entry.lastSeenAt);
         entries.set(refs, { ...entry, caption, count: refs.length, lastSeenAt });
       }
@@ -5539,6 +5548,10 @@
         .index-tools label:hover, .index-tools label:focus-within { background: var(--hover); }
         .index-tools label svg { width: 15px; height: 15px; flex: none; }
         .index-tools select { min-height: 30px; cursor: pointer; }
+        @container panel (max-width: 660px) {
+          .index-tools:has(.index-role:enabled) { flex-wrap: wrap; row-gap: 2px; }
+          .index-tools:has(.index-role:enabled) label:nth-child(-n+2) { flex: 1 1 calc(50% - 6px); }
+        }
         :host([data-library]) .list { flex: 1; padding: 0 var(--content-pad) 48px; counter-reset: entry; }
         :host([data-library]) .record { position: relative; padding: 22px 0 19px 46px; counter-increment: entry; }
         :host([data-library]) .record::before { content: counter(entry, decimal-leading-zero); position: absolute; left: 0; top: 27px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted); }
@@ -5854,7 +5867,7 @@
     const trail = [];
     const maximize = shadow.querySelector('.maximize');
     let pane = 'papers';
-    let search, sidebar, indexTools, indexOrder, catalogGroupChoice, searchTimer;
+    let search, sidebar, indexTools, indexOrder, catalogGroupChoice, indexRole, searchTimer;
     const catalogGroups = new Map();
     const placeChoices = new Map(), searchChoices = new Map();
     let directoryGeneration = -1;
@@ -6394,13 +6407,21 @@
         indexOrder.append(option);
       }
       catalogGroupChoice = el('select', 'index-group');
+      // Use the same localized choices in the directory and its author detail,
+      // with independent values so Back restores the exact filtered directory.
+      const either = el('option');
+      either.value = 'either';
+      either.dataset.label = 'either';
+      roleFilter.insertBefore(either, roleFilter.options[1]);
+      indexRole = roleFilter.cloneNode(true);
+      indexRole.className = 'index-role';
       const tool = (icon, select) => {
         const label = el('label');
         label.innerHTML = libraryIcon(icon);
         label.append(select);
         return label;
       };
-      indexTools.append(tool('sort', indexOrder), tool('group', catalogGroupChoice), el('small'));
+      indexTools.append(tool('sort', indexOrder), tool('group', catalogGroupChoice), tool('author', indexRole), el('small'));
       panel.insertBefore(indexTools, list);
       search.addEventListener('input', () => {
         clearTimeout(searchTimer);
@@ -6412,6 +6433,7 @@
         searchTimer = setTimeout(resetList, 100);
       });
       indexOrder.addEventListener('change', resetList);
+      indexRole.addEventListener('change', resetList);
       catalogGroupChoice.addEventListener('change', () => {
         catalogGroups.set(pane, catalogGroupChoice.value);
         resetList();
@@ -6461,6 +6483,11 @@
       const grouped = catalogGroups.get(pane) || 'none';
       indexTools.querySelector('small').textContent = grouped === 'none' ? text.columnPapers : text.groupPapers;
       indexOrder.setAttribute('aria-label', text.sort);
+      indexRole.disabled = pane !== 'author';
+      indexRole.parentElement.classList.toggle('hidden', indexRole.disabled);
+      indexRole.setAttribute('aria-label', text.role);
+      indexRole.title = text.role;
+      roleFilter.querySelector('[value="either"]').hidden = detail?.type !== 'author';
       const canGroup = pane === 'author' || pane === 'institution';
       catalogGroupChoice.parentElement.classList.toggle('hidden', !canGroup);
       if (canGroup) {
@@ -6548,11 +6575,12 @@
     function renderCatalog(preserve, terms) {
       const locale = text === messages.zh ? 'zh' : 'en';
       const mode = catalogGroups.get(pane) || 'none';
-      const key = `${locale}:${pane}:${mode}`;
+      const role = pane === 'author' ? indexRole.value : 'all';
+      const key = `${locale}:${pane}:${mode}:${role}`;
       if (directoryGeneration !== dataGeneration) { directories.clear(); directoryGeneration = dataGeneration; }
       if (!directories.has(key)) {
         if (directories.size >= 4) directories.delete(directories.keys().next().value);
-        directories.set(key, libraryDirectory(records, pane, locale, mode));
+        directories.set(key, libraryDirectory(records, pane, locale, mode, role));
       }
       const entries = directories.get(key);
       const compare = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' }).compare;
@@ -6624,7 +6652,7 @@
         };
         nodes.push(more);
       }
-      if (!visible) nodes.push(el('div', 'empty', terms.length ? text.noMatch : text.noEntries));
+      if (!visible) nodes.push(el('div', 'empty', terms.length ? text.noMatch : role !== 'all' ? text.noScholars : text.noEntries));
       updateList(nodes, preserve);
       if (pane === 'institution' || mode === 'institution') watchSchools();
     }
@@ -6768,8 +6796,8 @@
       clearTimeout(searchTimer);
       if (search) search.value = '';
       selectedKeys.clear();
+      roleFilter.value = !detail && pane === 'author' && next.type === 'author' ? indexRole.value : 'all';
       detail = next;
-      roleFilter.value = 'all';
       resetList();
       if (focus) authorBack.focus({ preventScroll: true });
     };

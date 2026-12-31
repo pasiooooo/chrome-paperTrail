@@ -176,6 +176,36 @@ test('membership comes from individual bylines, not a primary site or a bare nam
   assert.deepEqual(rows,before);
 });
 
+test('scholar roles filter individual bylines before counting, grouping and sorting', () => {
+  const identity = { name:'Alex Example', orcid:'0000-0000-0000-001X' };
+  const place = city => [`Example University, ${city}, Canada`];
+  const rows = [
+    {key:'a',lastSeenAt:'2026-01-01',authorDetails:[{...identity,affiliations:place('Toronto')},
+      {name:'Co First',isCoFirstAuthor:true},{name:'Contact A',isCorrespondingAuthor:true}]},
+    {key:'b',lastSeenAt:'2026-01-02',authorDetails:[{name:'Dual Role',isCorrespondingAuthor:true},
+      {...identity,name:'A. Example',isCorrespondingAuthor:true,affiliations:place('Vancouver')}]},
+    {key:'c',lastSeenAt:'2026-01-03',authorDetails:[{name:'Lead'},
+      {...identity,affiliations:['Other University, Dublin, Ireland']},{name:'Middle'}]},
+    {key:'d',lastSeenAt:'2026-01-04',authors:['Legacy First','Legacy Middle']},
+  ];
+  const before=structuredClone(rows);
+  const directory=(role,mode='none')=>Array.from(api.libraryDirectory(rows,'author','en',mode,role));
+  const names=role=>directory(role).map(e=>e.label).sort();
+  assert.deepEqual(names('first'),['Alex Example','Co First','Dual Role','Lead','Legacy First']);
+  assert.deepEqual(names('corresponding'),['Alex Example','Contact A','Dual Role']);
+  assert.deepEqual(names('both'),['Dual Role']);
+  assert.deepEqual(names('either'),['Alex Example','Co First','Contact A','Dual Role','Lead','Legacy First']);
+  const alex=(role,mode)=>directory(role,mode).filter(e=>e.label===identity.name);
+  assert.deepEqual(alex('either').map(e=>[e.count,e.lastSeenAt]),[[2,'2026-01-02']]);
+  assert.equal(alex('corresponding')[0].row.key,'b');
+  assert.equal(alex('all')[0].count,3);
+  assert.deepEqual(alex('first','city').map(e=>e.section.label),['Toronto']);
+  assert.deepEqual(alex('corresponding','city').map(e=>e.section.label),['Vancouver']);
+  assert.deepEqual(alex('either','institution').map(e=>[e.section.label,e.count]),[['Example University',2]]);
+  assert.equal(alex('both','country').length,0);
+  assert.deepEqual(rows,before);
+});
+
 test('location paths keep verified parents, peer order and distinct papers, without inventing cities', () => {
   const rows = [['Toronto, Canada','Ottawa, ON, Canada'],['Toronto, Ontario, Canada'],['Canada'],
     ['Springfield, MA, USA'],['Springfield, IL, USA'],['University Park, PA 16802, USA'],['Shanghai, China'],

@@ -438,6 +438,67 @@ test('library: independent grouping, paper counts, localization and focus on the
   assert.equal(requests.length,0);
 });
 
+test('Scholars: filter the full directory before pagination, and invalidate role counts on remote changes',t=>{
+  const rows=Array.from({length:85},(_,i)=>({...catalogRows[0],key:`role-${i}`,
+    authorDetails:[{name:`Author ${i}`},{name:`Contact ${i}`,isCorrespondingAuthor:i===84}]}));
+  const {q,w,root,store,listeners}=page(t,library,'en','off',rows);
+  q('[data-pane=author]').click();
+  const role=q('.index-role');
+  const select=value=>{role.value=value;role.dispatchEvent(new w.Event('change'));};
+  select('first');assert.equal(q('.view-count').textContent,'85');assert.equal(root.querySelectorAll('.catalog-row').length,80);
+  q('.more').click();assert.equal(root.querySelectorAll('.catalog-row').length,85);
+  select('corresponding');assert.equal(q('.view-count').textContent,'1');assert.equal(q('.more'),null);
+  assert.equal(q('.catalog-row button').textContent,'Contact 84');
+  listeners.get(storage)(storage,null,structuredClone(rows.slice(0,-1)),true);
+  assert.equal(role.value,'corresponding');assert.match(q('.empty').textContent,/No scholars match this role/);
+  listeners.get(storage)(storage,null,structuredClone(rows),true);
+  assert.equal(q('.view-count').textContent,'1');select('either');assert.equal(q('.view-count').textContent,'86');
+  assert.equal(root.querySelectorAll('.catalog-row').length,80);assert.deepEqual(store.get(storage),rows);
+});
+
+test('Scholars: role, search and grouping compose, with independent detail filters and a reversible All roles',async t=>{
+  const person={name:'Demo Scholar',orcid:'0000-0000-0000-001X'};
+  const bylines=[
+    [{...person,affiliations:['River University, Toronto, Canada']},{name:'Co First',isFirstAuthor:true,isCoFirstAuthor:true},{name:'Middle Author'}],
+    [{name:'Both Roles',isCorrespondingAuthor:true},{...person,affiliations:['Hill University, Vancouver, Canada'],isCorrespondingAuthor:true}],
+    [{name:'Another First'},person,{name:'Contact',isCorrespondingAuthor:true}],
+  ];
+  const rows=bylines.map((authors,i)=>({...catalogRows[i],authorDetails:authors,authors:authors.map(a=>a.name)}));
+  const profiles=[{key:'scholar:Sample_123',lastSeenAt:'2026-06-01',author:{name:'Profile Only',links:[scholarURL],profileAffiliations:['Online University']}}];
+  const {q,w,root,store,choose,requests}=page(t,library,'zh','off',rows,undefined,{profiles});
+  const role=q('.index-role'), group=q('.index-group'), search=q('.library-search input');
+  const change=(select,value)=>{select.value=value;select.dispatchEvent(new w.Event('change'));assert.equal(select.value,value);};
+  const names=()=>Array.from(root.querySelectorAll('.catalog-row button'),b=>b.textContent).sort();
+  assert.ok(role.parentElement.classList.contains('hidden'));
+  q('[data-pane=author]').click();assert.ok(!role.disabled);assert.equal(role.value,'all');
+  assert.deepEqual(Array.from(role.options,o=>o.textContent),['全部角色','一作或通讯','第一作者','通讯作者','一作兼通讯']);
+  const all=names();assert.ok(all.includes('Middle Author')&&all.includes('Profile Only'));
+  change(role,'either');assert.deepEqual(names(),['Another First','Both Roles','Co First','Contact','Demo Scholar']);
+  assert.equal(q('.view-count').textContent,'5');assert.equal(q('.catalog-count').textContent,'2');
+  change(role,'first');assert.deepEqual(names(),['Another First','Both Roles','Co First','Demo Scholar']);
+  change(role,'corresponding');assert.deepEqual(names(),['Both Roles','Contact','Demo Scholar']);
+  change(role,'both');assert.deepEqual(names(),['Both Roles']);
+  change(role,'either');change(group,'institution');
+  assert.equal(q('.view-count').textContent,'5');assert.equal(names().filter(n=>n==='Demo Scholar').length,2);
+  assert.doesNotMatch(q('.list').textContent,/Online University|Profile Only|Middle Author/);
+  search.value='Demo Scholar';search.dispatchEvent(new w.Event('input'));await new Promise(resolve=>w.setTimeout(resolve,125));
+  assert.equal(q('.view-count').textContent,'1');assert.deepEqual(names(),['Demo Scholar','Demo Scholar']);
+  const target=q('.catalog-row [data-paper-key="paper:1"]');target.click();
+  assert.equal(q('.role-filter').value,'either');assert.equal(root.querySelectorAll('.record').length,2);
+  change(q('.role-filter'),'all');assert.equal(root.querySelectorAll('.record').length,3);
+  q('.author-back').click();assert.equal(search.value,'Demo Scholar');assert.equal(role.value,'either');
+  assert.equal(root.activeElement.dataset.paperKey,'paper:1');assert.equal(group.value,'institution');
+  change(role,'both');assert.ok(q('.empty'));assert.equal(q('.view-count').textContent,'0');
+  q('[data-pane=institution]').click();assert.ok(role.disabled&&role.parentElement.classList.contains('hidden'));
+  assert.ok(names().includes('Online University'));
+  q('[data-pane=settings]').click();choose('language','en');q('.settings-back').click();
+  q('[data-pane=author]').click();assert.equal(role.selectedOptions[0].textContent,'First & corresponding');
+  assert.equal(role.getAttribute('aria-label'),'Role');assert.deepEqual(names(),['Both Roles']);
+  change(group,'none');change(role,'all');assert.deepEqual(names(),all);
+  q('[data-pane=papers]').click();assert.equal(q('.role-filter').value,'all');
+  assert.deepEqual(store.get(storage),rows);assert.deepEqual(store.get(profilesKey),profiles);assert.equal(requests.length,0);
+});
+
 test('library: disclosure, matching path and linked region detail stay separate', async t=>{
   const {q,w,root,requests}=page(t,library,'zh','off',catalogRows);
   q('[data-pane=location]').click();

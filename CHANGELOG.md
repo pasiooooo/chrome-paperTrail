@@ -1,5 +1,6 @@
 # Changelog
 
+[0.20.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.20.0
 [0.19.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.19.1
 [0.19.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.19.0
 [0.18.3]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.3
@@ -33,6 +34,20 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.20.0] - 2026-12-31
+
+### English
+
+- In **Library → Scholars**, choose **First or corresponding** to see authors credited with either role, including shared credit. You can also filter by each role separately or require both on the same paper.
+- Counts and groups use matching bylines. Open a scholar to see the matching papers, then go back without losing your filter or search. Choose **All roles** to include other authors and profiles without linked papers.
+- Reload the Library tab after updating. No new permissions or data migration are required.
+
+### 简体中文
+
+- 在“独立论文库 → 学者”选择“一作或通讯”，即可只看担任过任一角色的作者，包括共同一作和共同通讯。也可以分别筛选第一作者、通讯作者，或只看在同一篇论文中兼任两种角色的作者。
+- 人数、论文数和分组按符合条件的署名统计。点进学者可直接查看相应论文，返回后保留目录筛选和搜索。切回“全部角色”即可恢复其他作者和没有关联论文的主页。
+- 更新后刷新论文库标签页即可，无需新增权限或迁移数据。
 
 ## [0.19.1] - 2026-12-31
 
