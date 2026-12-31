@@ -159,6 +159,16 @@ test('faculty directory endpoints never become a shared identity after query cle
   }
 });
 
+test('ResearchGate reads a linked organization in a Person graph without changing paper affiliations',async()=>{
+  const graph=[{'@graph':[{'@type':'Person',name:'Alex Example',url:network,affiliation:{'@id':'#org'}},
+    {'@id':'#org','@type':'Organization',name:'Example University'}]}];
+  const store={rows:[row('p',person('Alex Example',{links:[network],affiliations:['Original University']}))]};
+  await session(store,network,[],graph).trackCurrentPage();
+  assert.deepEqual(store.profiles[0].author.profileAffiliations,['Example University']);
+  assert.deepEqual(store.rows[0].authorDetails[0].affiliations,['Original University']);
+  assert.equal(store.rows[0].visitCount,1);
+});
+
 test('a citation on Scholar is not an author profile, even after URL normalization', () => {
   const link = scholar + '&citation_for_view=other';
   assert.equal(api.identityKeys(person('Alex Example', { links: [link] })).length, 0);

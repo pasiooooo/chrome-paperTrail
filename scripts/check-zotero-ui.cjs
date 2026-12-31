@@ -541,6 +541,81 @@ test('profile detection below the fold, hover, manual close, late data and disab
   await manual.api.trackCurrentPage();assert.equal(manual.store.get(profilesKey).length,0);
 });
 
+test('Scholar keeps a linked affiliation and the personal homepage, but not the interest and verification rows',async t=>{
+  const home='https://personal.ems.psu.edu/~sample/';
+  const html=`<div id="gsc_prf_i"><div id="gsc_prf_in">Blair Example</div>
+    <div class="gsc_prf_il" id="gsc_prf_ivh">Verified email at psu.edu - <a href="${home}">Homepage</a></div>
+    <div class="gsc_prf_il" id="gsc_prf_org">Professor at <a href="/citations?view_op=view_org&amp;org=123">Pennsylvania State University</a></div>
+    <div class="gsc_prf_il" id="gsc_prf_int"><a>University governance</a></div></div>`;
+  const tab=page(t,scholarURL,'zh','off',[],0,{html});await tab.api.trackCurrentPage();
+  const [profile]=tab.store.get(profilesKey);
+  assert.deepEqual([...profile.author.profileAffiliations],['Pennsylvania State University']);
+  assert.deepEqual([...profile.author.subjects],['University governance']);
+  assert.equal(tab.q('[data-platform=campus]').href,home);assert.ok(tab.q('[data-platform=scholar]'));
+  const school=tab.q('.author-summary [data-venue=institution]');
+  assert.equal(school.textContent,'宾夕法尼亚州立大学');assert.equal(school.dataset.original,'Pennsylvania State University');
+  assert.ok(school.querySelector('.unit-crest'));school.click();
+  assert.equal(tab.q('.school-site a').href,'https://www.psu.edu/');
+  assert.equal(tab.q('.scholars .directory-count').textContent,'0');
+  tab.q('.scholar-button').click();assert.equal(tab.q('.profile-heading h2').textContent,'Blair Example');
+  assert.equal(tab.store.has(storage),false);assert.equal(tab.requests.length,0);
+});
+
+test('ResearchGate separates owner, institution, department and tooltip with or without JSON-LD',async t=>{
+  const school='Hebrew University of Jerusalem';
+  const graph={'@graph':[{'@type':'Person',name:'Blair Example',url:rgURL,jobTitle:'Professor',
+    affiliation:{'@type':'Organization',name:school,url:'https://www.researchgate.net/institution/Example'}}]};
+  for (const json of ['',`<script type="application/ld+json">${JSON.stringify(graph)}</script>`]) {
+    const html=`<div class="profile-details"><ul><li class="profile-details__breadcrumb-item"><a href="/institution/Example">${school}</a></li>
+      <li class="profile-details__breadcrumb-item"><span>Example Institute of Physics</span></li>
+      <li class="profile-details__breadcrumb-item"><span>Blair Example</span></li></ul>
+      <div class="profile-header-details-wrapper"><div class="vcard"><h1><div class="fn">Blair Example<span class="name-verified-badge">Verified via institutional email</span></div>
+      <a class="gtm-institution-item" href="/institution/Example"><ul><li>Doctor of Philosophy</li><li>Professor at ${school}</li></ul></a></h1></div></div></div>
+      <div class="coauthors"><div class="vcard"><a href="/institution/other">Other University</a></div></div>${json}`;
+    const tab=page(t,rgURL,'en','off',[],0,{html});await tab.api.trackCurrentPage();
+    const data=tab.store.get(profilesKey)[0].author;
+    assert.equal(data.name,'Blair Example');assert.equal(data.affiliations.length,0);
+    const schools=tab.root.querySelectorAll('.author-summary [data-venue=institution]');
+    assert.equal(schools.length,1);assert.equal(schools[0].textContent,school);
+    assert.match(tab.q('.author-summary').textContent,/Example Institute of Physics/);
+    assert.doesNotMatch(tab.q('.author-summary').textContent,/Verified|Philosophy|Other University/);
+  }
+});
+
+test('profile-only schools are searchable from either directory and never backfill a paper byline',async t=>{
+  const name='Blair Example', school='Pennsylvania State University';
+  const profiles=[{key:'scholar:Sample_123',lastSeenAt:'2026-06-01',author:{name,links:[scholarURL],profileAffiliations:['Professor at Penn State',school]}}];
+  const tab=page(t,library,'en','off',[],undefined,{profiles});
+  tab.q('[data-pane=institution]').click();
+  assert.equal(tab.q('.catalog-row button').textContent,school);assert.equal(tab.q('.catalog-count').textContent,'0');
+  tab.q('.catalog-row button').click();assert.equal(tab.q('.scholar-button').textContent,name);
+  tab.q('.scholar-button').click();assert.equal(tab.q('.author-summary [data-venue=institution]').textContent,school);
+  assert.ok(!tab.q('.record'));assert.equal(tab.store.has(storage),false);
+  tab.q('[data-pane=author]').click();const group=tab.q('.index-group');group.value='institution';group.dispatchEvent(new tab.w.Event('change'));
+  assert.equal(tab.q('.catalog-heading button').textContent,school);assert.equal(tab.q('.catalog-count').textContent,'0');
+  assert.equal(tab.root.querySelectorAll('.catalog-row').length,1);
+  const rows=[{...catalogRows[0],authorDetails:[{name,links:[scholarURL],affiliations:['Original University']}]},
+    {...catalogRows[1],authorDetails:[{name:'Another Example',affiliations:['Penn State, PA, USA']}]}];
+  const lib=page(t,library,'en','off',rows,undefined,{profiles});lib.q('[data-pane=institution]').click();
+  const psu=Array.from(lib.root.querySelectorAll('.catalog-row')).filter(el=>el.querySelector('button').textContent===school);
+  assert.equal(psu.length,1);assert.equal(psu[0].querySelector('.catalog-count').textContent,'1');
+  psu[0].querySelector('button').click();assert.deepEqual(Array.from(lib.root.querySelectorAll('.record'),r=>r.dataset.key),['paper:1']);
+  assert.deepEqual(Array.from(lib.root.querySelectorAll('.scholars li'),r=>r.textContent).sort(),['Another Example1','Blair Example0']);
+  assert.deepEqual(lib.store.get(storage),rows);assert.deepEqual(lib.store.get(profilesKey),profiles);
+});
+
+test('known personal subdomains are a labelled hint only without an explicit profile school',async t=>{
+  const home='https://personal.ems.psu.edu/~sample/';
+  for (const [href,listed,expected] of [[home,'','Pennsylvania State University'],[home,'Other University','Other University'],
+    ['https://psu.edu.unrelated.edu/~sample/','',''],['https://www.psu.edu/','','']]) {
+    const profiles=[{key:'scholar:Sample_123',lastSeenAt:'2026-06-01',author:{name:'Blair Example',links:[scholarURL,href],profileAffiliations:listed?[listed]:[]}}];
+    const lib=page(t,library,'en','off',[],undefined,{profiles});lib.q('[data-pane=author]').click();lib.q('.catalog-row button').click();
+    assert.equal(lib.q('.author-summary [data-venue=institution]')?.textContent||'',expected);
+    assert.equal(lib.q('.author-summary').textContent.includes('Homepage domain'),Boolean(expected&&!listed));
+    assert.deepEqual(lib.store.get(profilesKey),profiles);assert.equal(lib.requests.length,0);
+  }
+});
+
 test('an open directory follows profile-only changes and a later paper without a reload',async t=>{
   const lib=page(t,library,'zh','off');lib.q('[data-pane=author]').click();assert.ok(lib.q('.empty'));
   const a=page(t,rgURL,'en','off',[],0,{html:'<main></main>'});await a.api.trackCurrentPage();

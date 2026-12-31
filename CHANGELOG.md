@@ -1,5 +1,6 @@
 # Changelog
 
+[0.19.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.19.1
 [0.19.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.19.0
 [0.18.3]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.3
 [0.18.2]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.2
@@ -32,6 +33,20 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.19.1] - 2026-12-31
+
+### English
+
+- Google Scholar organization links and ResearchGate profile headers now supply clickable institutions. The profile view keeps departments separate from the school name and excludes verification badges and research interests.
+- Find these schools in **Institutions** and **Scholars → By institution**, even with zero saved papers. Only published affiliations count toward paper totals. If a missing affiliation can be inferred from a known personal homepage domain, the profile labels that clue separately.
+- Reload the Library and revisit profiles missing details. Saved affiliation text works without a migration. No new permissions are required.
+
+### 简体中文
+
+- 修复 Google Scholar 机构链接和 ResearchGate 主页页头的单位漏识别。校名可点击，院系单独显示，验证徽标和研究兴趣不会混入单位。
+- 即使没有关联论文，也能在“单位”和“学者 → 按单位”中找到这些学校。论文数只按实际署名统计。缺少明确单位时，如果能从已知的个人主页域名判断学校，会单独标明来源。
+- 更新后刷新论文库，重新打开缺少资料的学者主页。已保存的单位文字无需迁移即可识别，无需新增权限。
 
 ## [0.19.0] - 2026-12-31
 

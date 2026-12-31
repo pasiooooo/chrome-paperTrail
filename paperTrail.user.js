@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.19.0
+// @version      0.19.1
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDMyIDMyIj4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxjaXJjbGUgY2xhc3M9Im9yYml0LWNvcmUiIGN4PSIxNiIgY3k9IjE2IiByPSI1LjIiIGZpbGw9IiMyOTM0MzYiLz4KICA8cGF0aCBjbGFzcz0ib3JiaXQtb3BlbiIgZD0iTTUgMTZjMC01LjQgNC45LTkuNiAxMS05LjZzMTEgNC4yIDExIDkuNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjM2M3ZTlkIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+CiAgPHBhdGggY2xhc3M9Im9yYml0LXNwYXJrIiBkaXNwbGF5PSJub25lIiBkPSJtMjQuNCA4LjMgMS40IDMuMiAzLjIgMS40LTMuMiAxLjQtMS40IDMuMi0xLjQtMy4yLTMuMi0xLjQgMy4yLTEuNHoiIGZpbGw9IiNjNjVhNDMiLz4KICA8cGF0aCBjbGFzcz0ib3JiaXQtY29tcGxldGUiIGRpc3BsYXk9Im5vbmUiIGQ9Ik01IDE2YzAtNS40IDQuOS05LjYgMTEtOS42czExIDQuMiAxMSA5LjYtNC45IDkuNi0xMSA5LjZTNSAyMS40IDUgMTZaIiBmaWxsPSJub25lIiBzdHJva2U9IiMzYzdlOWQiIHN0cm9rZS13aWR0aD0iMS41Ii8+CiAgPHBhdGggY2xhc3M9Im9yYml0LWNoZWNrIiBkaXNwbGF5PSJub25lIiBkPSJtMTMuNSAxNiAxLjggMS44IDMuNS00IiBmaWxsPSJub25lIiBzdHJva2U9IiMzYzdlOWQiIHN0cm9rZS13aWR0aD0iMS4xNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+Cjwvc3ZnPgo=
@@ -599,6 +599,7 @@
     .replace(/\s*[–—-]\s*/g, '-');
   const schools = nameIndex(`
     Pennsylvania State University|宾夕法尼亚州立大学|Penn State|Penn State University|宾州州立大学;University of Pennsylvania|宾夕法尼亚大学|宾大
+    Hebrew University of Jerusalem|耶路撒冷希伯来大学|HUJI
     Massachusetts Institute of Technology|麻省理工学院|MIT;California Institute of Technology|加州理工学院|Caltech;Stanford University|斯坦福大学;Harvard University|哈佛大学;Princeton University|普林斯顿大学;Cornell University|康奈尔大学
     University of California|加利福尼亚大学|加州大学
     University of Wollongong|伍伦贡大学|卧龙岗大学;University of Newcastle|纽卡斯尔大学;University of Tasmania|塔斯马尼亚大学;University of Adelaide|阿德莱德大学;University of South Australia|南澳大学;University of Technology Sydney|悉尼科技大学|University of Technology, Sydney;Queensland University of Technology|昆士兰科技大学;RMIT University|皇家墨尔本理工大学|Royal Melbourne Institute of Technology;Deakin University|迪肯大学;Macquarie University|麦考瑞大学;Griffith University|格里菲斯大学;La Trobe University|拉筹伯大学;Murdoch University|默多克大学;Edith Cowan University|埃迪斯科文大学;Western Sydney University|西悉尼大学;Flinders University|弗林德斯大学;James Cook University|詹姆斯库克大学;University of Auckland|奥克兰大学;University of Canterbury|坎特伯雷大学;University of Otago|奥塔哥大学;Victoria University of Wellington|惠灵顿维多利亚大学
@@ -1223,6 +1224,16 @@
         }
       });
       if (included) matches.push(row);
+    }
+    if (type === 'institution' && role === 'all') {
+      for (const { group, target } of profileMemberships(rows, index)) {
+        if ((country && target.country !== country) || institutionKey(target.label, target.country) !== wanted) continue;
+        matchedUnit ||= target.unit;
+        if (!scholars.has(group)) {
+          const { row, author, index, profileKey } = group.lead;
+          scholars.set(group, { row, author, index, profileKey, count: 0 });
+        }
+      }
     }
     const byCount = (a, b) => b.count - a.count;
     return { rows: matches, sites: [...sites], related: [...related.values()].sort(byCount), other, unit: matchedUnit,
@@ -2679,6 +2690,53 @@
     return '';
   }
 
+  function scholarAffiliations(root, data) {
+    // A Scholar organization is often the link text itself. The other lines
+    // contain the owner's website, email verification and research interests.
+    for (const line of root.querySelectorAll('.gsc_prf_il, #gsc_prf_ivh')) {
+      if (line.closest(`${unrelated}, #gsc_prf_int, #gsc_prf_in`)) continue;
+      const organizations = [];
+      for (const anchor of line.querySelectorAll('a[href]')) {
+        const href = webLink(anchor.getAttribute('href'));
+        if (!href) continue;
+        const url = new URL(href);
+        if (url.hostname === location.hostname && url.pathname === '/citations' &&
+            (url.searchParams.get('view_op') === 'view_org' || url.searchParams.has('org'))) {
+          organizations.push(textOf(anchor));
+        } else if (isCampus(url.hostname) && !anchor.closest(affiliationNodes) &&
+                   (line.id === 'gsc_prf_ivh' || profileId(href) || /home\s?page|主页/i.test(textOf(anchor)))) {
+          data.links.push(href);
+        }
+      }
+      if (line.id === 'gsc_prf_ivh') continue;
+      if (organizations.some(Boolean)) data.affiliations.push(...organizations);
+      else {
+        const label = textOf(line);
+        if (label && !/@|https?:\/\/|verified e-?mail|验证.*邮箱|^(?:home\s?page|个人主页)$/i.test(label)) data.affiliations.push(label);
+      }
+    }
+    data.subjects = Array.from(root.querySelectorAll('#gsc_prf_int a'), textOf);
+  }
+
+  function researchGateAffiliations(root, data) {
+    const header = root.closest('.profile-details') || root;
+    const crumbs = Array.from(header.querySelectorAll('.profile-details__breadcrumb-item'));
+    const school = crumbs.find((item) => item.querySelector('a[href*="/institution/"]') && !item.closest(unrelated));
+    if (school) {
+      const name = textOf(school.querySelector('a[href*="/institution/"]'));
+      // The last breadcrumb names the person, not a second institution.
+      const next = school.nextElementSibling;
+      const department = next?.matches('.profile-details__breadcrumb-item') && next !== crumbs.at(-1) && textOf(next);
+      data.affiliations.push(department && unitPattern.test(department) ? `${department}, ${name}` : name);
+    } else {
+      for (const node of root.querySelectorAll('h1 a[href*="/institution/"] li, .gtm-institution-item li, [data-testid="profile-institution"], .profile-current-institution a[href*="/institution/"]')) {
+        if (node.closest(unrelated)) continue;
+        const label = textOf(node).replace(/^.+?\s+at\s+/i, '');
+        if (unitPattern.test(label) || schoolNames(label)) data.affiliations.push(label);
+      }
+    }
+  }
+
   function personProfileFromPage(site) {
     const id = profileId(location.href);
     if (site !== 'campus' && !id.startsWith(`${site}:`)) return null;
@@ -2694,10 +2752,14 @@
       scopus: '[data-testid="author-profile-header"], [data-testid="author-details-header"], [data-testid="author-header"], .author-profile-header, .author-details-header, .author-header, #authorProfileHeader, [itemtype$="/Person"]',
       scholar: '#gsc_prf_i',
       orcid: 'app-record-header, app-record-personal, app-record-name, .record-header, .personal-info, [itemtype$="/Person"]',
-      rg: '[data-testid="profile-header"], [data-testid="profile-overview"], .profile-header, .researcher-info, [class*="profile-header__info"]',
+      rg: '[data-testid="profile-header"], [data-testid="profile-overview"], .profile-header, .profile-header-details-wrapper, .researcher-info, [class*="profile-header__info"]',
       campus: '[itemtype$="/Person"], .faculty-profile, .person-profile, .profile-header, .faculty-info, .profile-info, .person-info, .teacher-info, .staff-profile',
     };
     let panels = Array.from(document.querySelectorAll(selectors[site])).filter((node) => !node.closest(unrelated));
+    if (!panels.length && site === 'rg') {
+      const header = document.querySelector('.profile-details h1')?.closest('.profile-details');
+      if (header && !header.closest(unrelated)) panels.push(header);
+    }
     if (!panels.length && site === 'rg') {
       panels = Array.from(document.querySelectorAll('[itemtype$="/Person"]')).filter((node) =>
         !node.closest(unrelated) && (node.querySelector('h1') || profileId(node.getAttribute('itemid')) === id));
@@ -2708,17 +2770,19 @@
     const root = panels[0] || (scopusName && (scopusName.closest?.('header, .author-profile, .author-details, [data-testid="author-profile"]') || scopusName.parentElement)) ||
       (site === 'campus' && id ? document.querySelector('main header, main .contact-info, main .profile') : null);
     if (site === 'campus' && !root && !id && !page && !owner) return null;
-    const rgName = '[data-testid="profile-name"], [data-testid="profile-header-name"], .profile-header__name';
+    const rgName = '[data-testid="profile-name"], [data-testid="profile-header-name"], .profile-header__name, .vcard h1 .fn';
     const primaryName = site === 'scholar' ? document.querySelector('#gsc_prf_in') : site === 'rg' ?
       root?.querySelector(rgName) || document.querySelector(rgName) : site === 'orcid' ?
         document.querySelector('app-record-name .name, app-record-header .record-name') : null;
-    const header = textOf(primaryName) || textOf(root?.querySelector('h1, [itemprop="name"], .profile-name, .name, .record-name'));
+    const ownerName = site === 'rg' && primaryName ? primaryName.cloneNode(true) : primaryName;
+    if (site === 'rg') ownerName?.querySelectorAll('.name-verified-badge, .lite-page-tooltip, [role="tooltip"]').forEach((node) => node.remove());
+    const header = textOf(ownerName) || textOf(root?.querySelector('h1, [itemprop="name"], .profile-name, .name, .record-name'));
     const label = header || (site !== 'scholar' ? textOf(document.querySelector('h1')) : '');
     const useOwner = owner && jsonLdTypes(owner).includes('person') && (!['scholar','rg'].includes(site) ||
       page?.mainEntity || owners.includes(owner) || (!label && !owner.url) || nameKey(labelOf(owner)) === nameKey(label));
     const structured = useOwner ? fromJsonAuthor(owner, items) : null;
     const rgTitle = site === 'rg' && [getFirstMeta('og:title'), document.title].find((title) =>
-      /^[^|]+\|.+\|\s*ResearchGate\s*$/i.test(title));
+      /^[^|]+\|.+\|\s*(?:ResearchGate|Research profile)\s*$/i.test(title));
     const name = structured?.name || textOf(scopusName) || label || (rgTitle && cleanText(rgTitle.split('|')[0]));
     if (/^(?:researchgate|google scholar|orcid|profile|publications|page not found|access denied|sign ?in|log ?in|join researchgate|登录|注册|个人资料)(?:\b|$)/i.test(name)) return null;
     if (site === 'scopus' && /^(?:scopus|author (?:details|profile|search)|access denied|sign ?in|log ?in|welcome|作者详情|登录)(?:\b|$)/i.test(name)) return null;
@@ -2743,11 +2807,8 @@
       for (const node of root.querySelectorAll('[data-testid="subject-area"], .subject-area')) data.subjects.push(textOf(node));
       for (const node of root.querySelectorAll('[data-testid="orcid"], [data-orcid-id]')) data.orcid.push(node.getAttribute('data-orcid-id') || textOf(node));
     }
-    if (site === 'scholar' && root) {
-      const affiliation = root.querySelector('.gsc_prf_il:not([id])');
-      if (affiliation) data.affiliations.push(textOf(affiliation));
-      data.subjects = Array.from(root.querySelectorAll('#gsc_prf_int a'), textOf);
-    }
+    if (site === 'scholar' && root) scholarAffiliations(root, data);
+    if (site === 'rg' && root) researchGateAffiliations(root, data);
     const parts = [person(name, data)];
     if (structured) parts.push(structured);
     if (identityConflict(parts)) return null;
@@ -3308,7 +3369,7 @@
       campus: 'Location', scholars: 'Scholars in your history', official: 'Official website', siteMissing: 'Not available', country: 'Country',
       emails: 'Email', links: 'Links', sources: 'Profile sources',
       profileMatched: 'Author matched: ', profileUpdated: 'Author updated: ',
-      profileSaved: 'Profile saved: ', noLinkedPapers: 'No saved papers linked to this profile yet.',
+      profileSaved: 'Profile saved: ', noLinkedPapers: 'No linked papers saved yet.', profileDomain: 'Homepage domain',
       forgetProfile: 'Remove saved profile', confirmForget: 'Remove this profile from this device? Saved papers and their author details will stay.',
       noProfile: 'No unique identifier. Only this byline is shown; names alone are not matched.',
       revised: 'Revised', availableOnline: 'Available online', versionOfRecord: 'Version of record',
@@ -3400,7 +3461,7 @@
       campus: '所在地', scholars: '已记录学者', official: '官网', siteMissing: '暂无可靠网址', country: '国家',
       emails: '邮箱', links: '相关链接', sources: '资料来源',
       profileMatched: '已匹配作者：', profileUpdated: '已更新作者资料：',
-      profileSaved: '已记录学者：', noLinkedPapers: '暂未关联已记录的论文。',
+      profileSaved: '已记录学者：', noLinkedPapers: '暂未关联已记录的论文。', profileDomain: '主页域名对应单位',
       forgetProfile: '移除已记录的学者主页', confirmForget: '确定从本机移除这位学者的主页记录吗？已保存的论文和署名资料会保留。',
       noProfile: '暂无唯一标识，仅显示本次署名，不按姓名合并。',
       revised: '修回', availableOnline: '在线发表', versionOfRecord: '正式版本',
@@ -4752,12 +4813,71 @@
     return { ...target, shown, searchKey: venueKey([shown, alternate, target.label, target.aliases, target.caption].join(' ')) };
   }
 
-  function scholarEntry(group) {
+  // Interpret saved profile text on read, never as a paper's published byline.
+  const listedSchools = new WeakMap();
+  function profileSchools(group) {
+    if (listedSchools.has(group)) return listedSchools.get(group);
+    const profiles = group.profiles || [];
+    const lines = unique([...profiles, ...group.refs].flatMap(({ author }) => values(author.profileAffiliations)));
+    const names = [], other = [];
+    for (const line of lines.flatMap(affiliationEntries)) {
+      const label = cleanText(line).replace(/^(?:(?:associate|assistant|full|emeritus|visiting) )?(?:professor|researcher|student|lecturer|postdoc)\b.*?\s+at\s+/i, '');
+      if (unitPattern.test(label) || schoolNames(label)) names.push(label);
+      else other.push(line);
+    }
+    let inferred = false;
+    if (!lines.length && profiles.length) {
+      const domains = profiles.flatMap(({ author }) => values(author.links))
+        .filter((url) => /^https?:\/\//i.test(url) && profileId(url).startsWith('campus:')).map((url) => new URL(url).hostname);
+      const candidates = [];
+      for (const [name, { website }] of bundledSchools) {
+        const host = new URL(website).hostname.replace(/^www\./, '');
+        if (domains.some((domain) => domain === host || domain.endsWith(`.${host}`))) candidates.push(name);
+      }
+      if (candidates.length === 1) { names.push(candidates[0]); inferred = true; }
+    }
+    const units = uniqueAffiliations(names).map((unit) => ({ ...unit, fromProfile: true }));
+    const result = { units, other, inferred };
+    listedSchools.set(group, result);
+    return result;
+  }
+
+  // A profile can add a directory member at zero, never a publication. Reuse
+  // an existing institution key only when its country is unambiguous.
+  function profileMemberships(rows, index = authorIndex(rows)) {
+    if (!index.memberships) {
+      const members = [], countries = new Map();
+      for (const group of index.groups) {
+        for (const unit of profileSchools(group).units) {
+          members.push({ group, target: affiliationTarget(unit) });
+          if (!unitCountry(unit)) countries.set(institutionKey(unit.name), new Set());
+        }
+      }
+      if (countries.size) for (const row of rows) for (const author of displayAuthors(row)) {
+        for (const unit of authorUnits(author)) {
+          const country = unitCountry(unit);
+          countries.get(institutionKey(unit.name, country))?.add(country);
+        }
+      }
+      for (const member of members) {
+        const { target } = member;
+        const matches = countries.get(institutionKey(target.label));
+        if (!target.country && matches?.size === 1) [target.country] = matches;
+        member.key = `${institutionKey(target.label, target.country)}|${target.country}`;
+      }
+      index.memberships = members;
+    }
+    return index.memberships;
+  }
+
+  function scholarEntry(group, locale) {
     const { refs, profiles = [], lead: { author, row, index, profileKey } } = group;
     const aliases = unique([...refs, ...profiles].flatMap((r) => [r.author.name, ...values(r.author.aliases)]));
     const sites = unique(profiles.flatMap((p) => profileLinks(p.author).map((link) => link.label)));
-    const listed = unique(profiles.flatMap((p) => values(p.author.profileAffiliations)));
-    return { label: author.name, row, index, profileKey, caption: listed.join(' · ') || sites.join(' · '),
+    const { units, other } = profileSchools(group);
+    const names = units.map((u) => displayName('institution', u.name, locale, affiliationTarget(u)));
+    const listed = unique([...names, ...other, ...units.flatMap((u) => [u.raw, u.name, schoolNames(u.name, unitCountry(u))?.zh])]);
+    return { label: author.name, row, index, profileKey, caption: [...names, ...other].join(' · ') || sites.join(' · '),
       aliases: [...aliases, ...sites, ...listed, ...profiles.map((p) => p.key)].join(' '),
       lastSeenAt: profiles.reduce((last, p) => p.lastSeenAt > last ? p.lastSeenAt : last, '') };
   }
@@ -4791,7 +4911,7 @@
           const { section, members } = sections.get(key);
           const id = person || unitKey(unit);
           if (!members.has(id)) {
-            const link = person ? scholarEntry(person) : school;
+            const link = person ? scholarEntry(person, locale) : school;
             members.set(id, { lastSeenAt: '', ...link, section, id, count: 0, notes: new Set(), terms: new Set() });
           }
           const member = members.get(id);
@@ -4806,12 +4926,33 @@
       });
     }
     const entries = [];
-    // Grouping is based on published affiliations. A profile alone supplies no
-    // byline evidence; keep it discoverable in the unspecified section at zero.
+    if (people && mode === 'institution') {
+      for (const { group, key, target } of profileMemberships(rows, people)) {
+        if (!sections.has(key)) {
+          const section = catalogEntry('institution', { ...target, key, type: 'institution', caption: '' }, locale);
+          sections.set(key, { section, members: new Map() });
+        }
+        const { section, members } = sections.get(key);
+        if (!members.has(group)) members.set(group, { ...scholarEntry(group, locale), section, id: group, count: 0,
+          notes: new Set(), terms: new Set(), caption: target.unit.description ||
+            (profileSchools(group).inferred ? messages[locale].profileDomain : messages[locale].profileAffiliations) });
+      }
+    }
     if (people) {
       const section = sections.get('')?.section || { key: '', shown: messages[locale].unknown };
-      for (const group of people.groups) if (!group.refs.length) {
-        entries.push(catalogEntry(type, { ...scholarEntry(group), section, id: group, count: 0 }, locale));
+      for (const group of people.groups) if (!group.refs.length && (mode !== 'institution' || !profileSchools(group).units.length)) {
+        entries.push(catalogEntry(type, { ...scholarEntry(group, locale), section, id: group, count: 0 }, locale));
+      }
+    }
+    if (type === 'institution') {
+      // A profile is not evidence for the location of a published byline.
+      const known = new Set([...sections.values()].flatMap(({ members }) => [...members.keys()]));
+      const section = sections.get('')?.section || { key: '', shown: messages[locale].unknown };
+      for (const { group, target, key } of profileMemberships(rows)) {
+        if (known.has(key)) continue;
+        known.add(key);
+        entries.push(catalogEntry(type, { ...target, id: key, section, count: 0,
+          caption: target.unit.description, lastSeenAt: group.profiles?.[0]?.lastSeenAt || '' }, locale));
       }
     }
     for (const { members } of sections.values()) {
@@ -4857,7 +4998,7 @@
     if (type === 'author') {
       for (const group of authorIndex(rows).groups) {
         const { refs, lead: { author, row } } = group;
-        const entry = scholarEntry(group);
+        const entry = scholarEntry(group, locale);
         const units = refs.length === 1 ? authorUnits(author) : profileUnits([...refs].sort((a,b) => a.row.key.localeCompare(b.row.key))).map((s) => s.unit);
         const caption = unique(units.map((u) => displayName('institution', u.name, locale, affiliationTarget(u)))).join(' · ') || entry.caption || row?.title;
         const lastSeenAt = refs.reduce((last, r) => r.row.lastSeenAt > last ? r.row.lastSeenAt : last, entry.lastSeenAt);
@@ -4894,6 +5035,13 @@
             }
           }
         }
+      }
+    }
+    if (type === 'institution') {
+      for (const { group, target, key } of profileMemberships(rows)) {
+        const lastSeenAt = group.profiles?.[0]?.lastSeenAt || '';
+        if (!entries.has(key)) entries.set(key, { ...target, count: 0, caption: target.unit.description, lastSeenAt });
+        else if (lastSeenAt > entries.get(key).lastSeenAt) entries.get(key).lastSeenAt = lastSeenAt;
       }
     }
     // A municipality may also be its own first-level region. Fold that step
@@ -5620,7 +5768,7 @@
         const website = bundled?.website || cached?.website;
         if (website) context.onSite?.(website);
         const needSite = Boolean(context.onSite && !website && !unit?.url && (!cached || (cached.icon && !('website' in cached))));
-        const load = key && (!src && !cached || needSite) && onlineLogos() && lookupName(unit);
+        const load = key && !unit.fromProfile && (!src && !cached || needSite) && onlineLogos() && lookupName(unit);
         if (!src && !load) return;
         const crest = el('img', 'unit-crest');
         crest.alt = '';
@@ -5885,11 +6033,14 @@
       if (affiliation?.parent) line(text.country, venueButton('location', affiliation.parent.label, affiliation.parent));
       if (type === 'location') directory(section, text.institutions, 'schools', affiliation.related,
         (peer) => venueButton('institution', peer.label, peer));
-      if (affiliation) directory(section, text.scholars, 'scholars', affiliation.scholars, ({ row, author, index }) => {
+      if (affiliation) directory(section, text.scholars, 'scholars', affiliation.scholars, ({ row, author, index, profileKey }) => {
         const link = el('button', 'author-button scholar-button', author.name);
-        link.dataset.authorIndex = String(index);
-        link.dataset.paperKey = row.key;
-        link.title = row.title || text.untitled;
+        if (profileKey) link.dataset.profileKey = profileKey;
+        else {
+          link.dataset.authorIndex = String(index);
+          link.dataset.paperKey = row.key;
+          link.title = row.title || text.untitled;
+        }
         return link;
       });
       return section;
@@ -6123,7 +6274,14 @@
         }
         summary.append(block);
       });
-      field(text.profileAffiliations, info.profileAffiliations || []);
+      const listed = profileSchools(group);
+      const links = listed.units.map((unit) => {
+        const line = el('span');
+        line.append(venueButton('institution', unit.name, affiliationTarget(unit)));
+        if (unit.description) line.append(` · ${unit.description}`);
+        return line;
+      });
+      field(listed.inferred ? text.profileDomain : text.profileAffiliations, [...links, ...listed.other]);
       for (const key of ['roles', 'subjects']) field(text[key], info[key]);
       if (detail.author.contribution) field(text.contribution, [detail.author.contribution]);
       field(text.emails, info.emails.map((email) => external(`mailto:${email}`, email)));
@@ -6507,7 +6665,7 @@
       if (settingsState) return;
       resetSchools();
       const terms = search ? venueKey(search.value).split(/\s+/).filter(Boolean) : [];
-      if (detail?.type === 'author' || (libraryMode && pane === 'author')) {
+      if (['author', 'institution'].includes(detail?.type || (libraryMode && pane))) {
         try { loadProfiles(); } catch { widget.showToast(text.storageError); }
       }
       if (libraryMode && libraryChrome()) return renderCatalog(preserve, terms);
@@ -6543,6 +6701,7 @@
           ? affiliationView(rows, detail.type, detail.label, roleFilter.value, detail) : null;
         rows = affiliation?.rows || venuePapers(rows, detail.type, detail.label);
         empty = !rows.length && (!affiliation || roleFilter.value === 'all');
+        profileOnly = empty && Boolean(affiliation?.scholars.length);
         nodes.push(renderVenue(rows, affiliation));
       }
       if (libraryMode && !detail && pane === 'revisited') rows = rows.filter((row) => row.visitCount > 1);
@@ -6565,7 +6724,7 @@
       syncSelection();
       const count = resultKeys.size;
       if (libraryMode) libraryHeading(count);
-      else shadow.querySelector('#heading').textContent = profileOnly ? text.panes.author :
+      else shadow.querySelector('#heading').textContent = profileOnly ? text.panes[detail.type] :
         detail ? text.paperCount(count) : `${text.heading} (${count})`;
       if (!count) nodes.push(el('div', 'empty', profileOnly ? text.noLinkedPapers : terms.length ? text.noMatch : empty ? text.noSaved : !records.length ? text.empty :
         roleFilter.value === 'all' ? text.noEntries : text.noResults));
@@ -7169,7 +7328,7 @@
         // The launcher remains visible even when the panel or Zotero lookup is off.
         if (!libraryMode) syncZotero();
         if (panel.classList.contains('hidden')) return;
-        if (!records.length && trail.length && !detail?.profileKey) {
+        if (!records.length && trail.length && !detail?.profileKey && !(detail?.type === 'institution' && savedProfiles?.length)) {
           restoreControls(trail[0]);
           trail.length = 0;
         }
