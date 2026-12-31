@@ -76,7 +76,9 @@ Paper Trail 仅通过 Zotero 本地 API 核对当前论文。优先核对完整 
 
 **地点**按“国家 → 州、省或地区 → 城市”逐级展开。点箭头展开或收起，点名称查看相关单位、学者和论文。搜索城市会自动展开所属路径，清空搜索后恢复先前的展开状态。排序只在同级之间生效，上级的论文数按论文去重，不直接相加。已核实的城市可补出所属州省；缺少可靠上级时跳过该层。不同州省的同名城市分开显示。
 
-库页使用 [GitHub 静态文本页](https://github.com/robots.txt#paper-trail-library) 作为载体。打开时需要能访问 GitHub 并允许 Tampermonkey 在该地址运行。网址不包含论文、作者或搜索词，界面和检索由脚本在本机完成。若只看到纯文本，请检查脚本版本及站点权限并刷新。悬浮面板不依赖这个页面。
+库页使用 [GitHub 静态文本页](https://github.com/robots.txt#paper-trail-library) 作为载体。打开时需要能访问 GitHub 并允许 Tampermonkey 在该地址运行。网址不包含论文、作者或搜索词，界面和检索由脚本在本机完成。悬浮面板不依赖这个页面。
+
+脚本在库页开始加载时接管页面，先显示当前可见的论文，再分批补齐首批列表。若 Chrome 仍短暂显示原始文本，可能是扩展注入较晚。若 Tampermonkey 提供 [Content Script API](https://www.tampermonkey.net/documentation.php?q=content_script_api) 选项，可尝试 **UserScripts API Dynamic**，再重新打开库页。此设置会影响其他用户脚本。若只看到纯文本，请检查站点权限和脚本是否启用。
 
 ## 整理记录
 

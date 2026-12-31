@@ -76,7 +76,9 @@ In **Scholars**, group by institution, country, state/region or city. **Institut
 
 **Locations** follows the address hierarchy: country → state, province or region → city. Use the arrows to expand or collapse branches and the names to open matching institutions, scholars and papers. Search shows the path to a matching city, even in a collapsed branch. Clearing search restores your previous branches. Sorting applies among siblings, and each parent counts distinct papers, not the sum of its children. Verified city data can supply a missing region; unavailable levels are skipped. Same-name cities in different states stay separate.
 
-The tab uses a [static text document on GitHub](https://github.com/robots.txt#paper-trail-library) as a host. Opening it requires GitHub access and permission to run Tampermonkey there. The URL contains no paper, author or search information. The interface and searches run locally. If only text appears, check the script version and site permissions, then reload. The floating panel does not depend on this page.
+The tab uses a [static text document on GitHub](https://github.com/robots.txt#paper-trail-library) as a host. Opening it requires GitHub access and permission to run Tampermonkey there. The URL contains no paper, author or search information. The interface and searches run locally. The floating panel does not depend on this page.
+
+Paper Trail requests an early start and shows the visible papers before filling the rest of the first page in batches. If Chrome still flashes plain text, the extension may be injecting the script late. If available, try **UserScripts API Dynamic** under Tampermonkey's [Content Script API](https://www.tampermonkey.net/documentation.php?q=content_script_api) and reopen the tab. This setting affects other userscripts too. If the text never disappears, check site permissions and whether the script is enabled.
 
 ## Organize history
 

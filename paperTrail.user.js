@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.18.2
+// @version      0.18.3
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDMyIDMyIj4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxjaXJjbGUgY2xhc3M9Im9yYml0LWNvcmUiIGN4PSIxNiIgY3k9IjE2IiByPSI1LjIiIGZpbGw9IiMyOTM0MzYiLz4KICA8cGF0aCBjbGFzcz0ib3JiaXQtb3BlbiIgZD0iTTUgMTZjMC01LjQgNC45LTkuNiAxMS05LjZzMTEgNC4yIDExIDkuNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjM2M3ZTlkIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+CiAgPHBhdGggY2xhc3M9Im9yYml0LXNwYXJrIiBkaXNwbGF5PSJub25lIiBkPSJtMjQuNCA4LjMgMS40IDMuMiAzLjIgMS40LTMuMiAxLjQtMS40IDMuMi0xLjQtMy4yLTMuMi0xLjQgMy4yLTEuNHoiIGZpbGw9IiNjNjVhNDMiLz4KICA8cGF0aCBjbGFzcz0ib3JiaXQtY29tcGxldGUiIGRpc3BsYXk9Im5vbmUiIGQ9Ik01IDE2YzAtNS40IDQuOS05LjYgMTEtOS42czExIDQuMiAxMSA5LjYtNC45IDkuNi0xMSA5LjZTNSAyMS40IDUgMTZaIiBmaWxsPSJub25lIiBzdHJva2U9IiMzYzdlOWQiIHN0cm9rZS13aWR0aD0iMS41Ii8+CiAgPHBhdGggY2xhc3M9Im9yYml0LWNoZWNrIiBkaXNwbGF5PSJub25lIiBkPSJtMTMuNSAxNiAxLjggMS44IDMuNS00IiBmaWxsPSJub25lIiBzdHJva2U9IiMzYzdlOWQiIHN0cm9rZS13aWR0aD0iMS4xNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+Cjwvc3ZnPgo=
@@ -17,7 +17,7 @@
 // @include      /^https?:\/\/html\.rhhz\.net\/dqwlxb\/[^/?#]+\.html?(?:[?#].*)?$/
 // @include      https://github.com/robots.txt*
 // @exclude      /^https?:\/\/(?:[\w-]+\.)*(?:(?:x|twitter|facebook|instagram|linkedin|reddit|youtube|tiktok)\.com|threads\.net|bsky\.app)\/.*$/
-// @run-at       document-idle
+// @run-at       document-start
 // @noframes
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -2972,6 +2972,9 @@
     }
     let settled;
     const activate = (event) => {
+      // The initial pageshow follows our synchronous library read. A restored
+      // tab, focus change or remote write must still take the normal catch-up path.
+      if (libraryMode && event?.type === 'pageshow' && !event.persisted) return;
       if (event?.persisted || event?.type === 'resume') pageDirty = true;
       clearTimeout(settled);
       if (document.hidden) {
@@ -3183,6 +3186,7 @@
       received: 'Received', accepted: 'Accepted', published: 'Published', firstOpened: 'First opened', lastOpened: 'Last opened',
       visits: (n) => n === 1 ? 'Opened once' : `Opened ${n} times`, paperCount: (n) => n === 1 ? '1 paper' : `${n} papers`,
       saved: 'Saved: ', languageError: 'Could not save your language preference.', storageError: 'Could not update history. Check storage and retry.',
+      libraryFailed: 'Paper Trail could not open your library. Check script storage and try again.', retryLibrary: 'Reload library',
       aliases: 'Also listed as', affiliations: 'Affiliations', roles: 'Position', subjects: 'Research topics',
       addressEvidence: (n) => `As published · ${n === 1 ? '1 paper' : n + ' papers'}`, profileAffiliations: 'Listed on profile',
       contribution: 'Contribution to this paper',
@@ -3269,6 +3273,7 @@
       received: '收稿', accepted: '接受', published: '发布', firstOpened: '首次打开', lastOpened: '最近打开',
       visits: (n) => `打开 ${n} 次`, paperCount: (n) => `${n} 篇论文`,
       saved: '已记录：', languageError: '无法保存语言偏好。', storageError: '无法更新历史记录，请检查存储后重试。',
+      libraryFailed: 'Paper Trail 无法打开论文库。请检查脚本存储后重试。', retryLibrary: '重新加载论文库',
       aliases: '其他署名', affiliations: '单位', roles: '职务', subjects: '研究方向',
       addressEvidence: (n) => `署名原文 · ${n} 篇论文`, profileAffiliations: '个人主页所列单位',
       contribution: '本文贡献',
@@ -4114,8 +4119,13 @@
   }
 
   function orderedPapers(rows, key = 'recent', direction = 'desc') {
-    const collator = new Intl.Collator(text === messages.zh ? 'zh-CN' : 'en', { numeric: true, sensitivity: 'base' });
-    const time = (row) => Date.parse(row.lastSeenAt || row.firstSeenAt) || 0;
+    const collator = key === 'journal' && new Intl.Collator(text === messages.zh ? 'zh-CN' : 'en', { numeric: true, sensitivity: 'base' });
+    // Parse each timestamp at most once, including for unsorted legacy histories.
+    const times = new Map();
+    const time = (row) => {
+      if (!times.has(row)) times.set(row, Date.parse(row.lastSeenAt || row.firstSeenAt) || 0);
+      return times.get(row);
+    };
     const sign = direction === 'asc' ? 1 : -1;
     const intervals = key === 'processing' ? new Map(rows.map((row) => [row, processingDays(row)])) : null;
     return rows.slice().sort((a, b) => {
@@ -4143,8 +4153,8 @@
   function historySections(rows, currentKey, sort, direction, mode, role = 'all') {
     const filtered = role === 'all' ? rows : rows.filter((row) =>
       displayAuthors(row).some((author, i) => hasRole(author, i, role)));
-    const current = filtered.find((row) => row.key === currentKey);
-    const rest = orderedPapers(filtered.filter((row) => row !== current), sort, direction);
+    const current = currentKey && filtered.find((row) => row.key === currentKey);
+    const rest = orderedPapers(current ? filtered.filter((row) => row !== current) : filtered, sort, direction);
     const groups = groupedPapers(rest, mode, role);
     if (current) groups.unshift({ pinned: true, rows: [current] });
     return groups;
@@ -6228,7 +6238,39 @@
       if (pane === 'institution' || mode === 'institution') watchSchools();
     }
 
-    const render = (preserve = true) => {
+    // Fill only the ungrouped library's first page incrementally. The visible
+    // rows, total and controls are usable immediately. Never append an old batch
+    // after a search, sort, pane change, detail navigation or history update.
+    let fillFrame;
+    const morePapers = () => {
+      const more = el('button', 'more', text.more);
+      more.onclick = () => { limit += 80; render(); };
+      return more;
+    };
+    function firstPage(rows) {
+      const end = Math.min(limit, rows.length);
+      const batch = Math.max(8, Math.ceil(window.innerHeight / 96) + 2);
+      let i = 0;
+      const append = () => {
+        fillFrame = null;
+        if (settingsState) return;
+        const fragment = document.createDocumentFragment();
+        const stop = Math.min(end, i + batch);
+        for (; i < stop; i++) {
+          const item = renderRecord(rows[i]);
+          // Same occurrence key as updateList: papers are unique in this view.
+          item.dataset.viewId = JSON.stringify([item.dataset.key, 0]);
+          fragment.append(item);
+        }
+        if (i < end) fillFrame = window.requestAnimationFrame(append);
+        else if (rows.length > limit) fragment.append(morePapers());
+        list.append(fragment);
+      };
+      append();
+    }
+
+    const render = (preserve = true, initial = false) => {
+      if (fillFrame != null) { window.cancelAnimationFrame(fillFrame); fillFrame = null; }
       if (settingsState) return;
       resetSchools();
       const terms = search ? venueKey(search.value).split(/\s+/).filter(Boolean) : [];
@@ -6276,11 +6318,15 @@
       group.parentElement.classList.toggle('hidden', Boolean(detail));
       const mode = detail ? 'none' : group.value;
       const sections = historySections(rows, trackedRecord?.key, sort.value, direction.value, mode, authorView ? 'all' : roleFilter.value);
-      const count = new Set(sections.flatMap((section) => section.rows)).size;
+      const count = mode === 'none' ? sections.reduce((sum, section) => sum + section.rows.length, 0) :
+        new Set(sections.flatMap((section) => section.rows)).size;
       if (libraryMode) libraryHeading(count);
       else shadow.querySelector('#heading').textContent = detail ? text.paperCount(count) : `${text.heading} (${count})`;
       if (!count) nodes.push(el('div', 'empty', terms.length ? text.noMatch : empty ? text.noSaved : !records.length ? text.empty :
         roleFilter.value === 'all' ? text.noEntries : text.noResults));
+      if (initial && count && !list.firstChild && mode === 'none' && sections.length === 1 && window.requestAnimationFrame) {
+        return firstPage(sections[0].rows);
+      }
       let rendered = 0;
       draw: for (const section of sections) {
         if (mode !== 'none' && !section.pinned && rendered < limit) {
@@ -6290,9 +6336,7 @@
         }
         for (const record of section.rows) {
           if (rendered++ === limit) {
-            const more = el('button', 'more', text.more);
-            more.onclick = () => { limit += 80; render(); };
-            nodes.push(more);
+            nodes.push(morePapers());
             break draw;
           }
           nodes.push(renderRecord(record));
@@ -6767,7 +6811,13 @@
         host.style.display = visible ? '' : 'none';
         timelineChoices.clear();
       },
-      openLibrary() { showPanel(true); },
+      openLibrary() {
+        if (!libraryMode) return showPanel(true);
+        // Settings and background checks are already initialized. Do not run
+        // the floating panel's refresh path and read the whole history again.
+        setPanelVisible(true);
+        render(false, true);
+      },
       selectProfile() {
         if (settingsState || detail || panel.classList.contains('hidden') || !matchedProfile) return;
         const ref = profileMatches(matchedProfile)[0];
@@ -7138,18 +7188,63 @@
     scheduleTrack(navigating ? 350 : 0);
   }
 
+  function startLibrary() {
+    // Chromium builds a <pre> for plain text. Take over when the body is
+    // created, before paint, not after the entire response has been received.
+    const url = location.href;
+    if (document.contentType !== 'text/plain' || (url !== LIBRARY_URL && url !== DAV_SETUP_URL)) return;
+    routeActive = false;
+    let surface;
+    const mount = () => {
+      const body = document?.body;
+      if (!body || !document.head || location.href !== url || document.contentType !== 'text/plain') return;
+      // Some parsers append the text container after creating the body.
+      for (const node of [...body.childNodes]) {
+        if (node.localName === 'pre' || node.nodeType === 3) node.remove();
+      }
+      if (document.getElementById(WIDGET_ID)) return;
+      body.style.margin = '0';
+      // If the parser replaces the body, keep the original shadow tree and its listeners.
+      if (surface) {
+        body.append(surface);
+        return;
+      }
+      try {
+        loadRecords();
+        const ui = createWidget();
+        if (url === DAV_SETUP_URL) ui.openDavSettings();
+        else ui.openLibrary();
+        listenForHistory();
+      } catch {
+        // Never offer an empty, writable library when opening the store failed.
+        const labels = messages[resolveLanguage(readLanguage())];
+        const error = document.createElement('main');
+        error.id = WIDGET_ID;
+        error.setAttribute('role', 'alert');
+        error.style.cssText = 'margin: 12vh auto; max-width: 36em; padding: 24px; font: 16px/1.6 system-ui';
+        const retry = document.createElement('button');
+        retry.textContent = labels.retryLibrary;
+        retry.addEventListener('click', () => location.reload());
+        error.append(labels.libraryFailed, ' ', retry);
+        document.title = 'Paper Trail';
+        body.replaceChildren(error);
+      }
+      surface = document.getElementById(WIDGET_ID);
+    };
+    if (document.readyState === 'loading') {
+      const observer = new MutationObserver(mount);
+      observer.observe(document, { childList: true, subtree: true });
+      document.addEventListener('DOMContentLoaded', () => { observer.disconnect(); mount(); }, { once: true });
+    }
+    mount();
+  }
+
   async function init() {
-    if (libraryMode) {
-      // Dedicated, script-free text document. Do not touch normal GitHub pages.
-      if (document.contentType !== 'text/plain' || !document.body) return;
-      document.body.replaceChildren();
-      document.body.style.margin = '0';
-      routeActive = false;
-      listenForHistory();
-      loadRecords();
-      createWidget()?.openLibrary();
-      if (location.href === DAV_SETUP_URL) widget?.openDavSettings();
-      return;
+    if (libraryMode) return startLibrary();
+    // Only the script-free library needs an early start. Article detection
+    // still needs the publisher's complete metadata and body.
+    if (document.readyState === 'loading') {
+      await new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
     }
     activateRoute();
     if (routeActive || publisherHost.test(location.hostname)) installNavigationHooks();

@@ -12,6 +12,10 @@ function page(t, url, locale, scope = 'personal', rows = [], articleY) {
   const w = new JSDOM('<title>Demo</title><body></body>', { url, runScripts:'outside-only', pretendToBeVisual:true }).window;
   t.after(() => w.close());
   if (articleY != null) w.scrollY = articleY;
+  if (url === library || url === library + '/webdav') {
+    Object.defineProperty(w.document, 'contentType', {value:'text/plain'});
+    w.document.body.innerHTML = '<pre>User-agent: *</pre>';
+  }
   const store = new Map([['paperTrail.language', locale], ['paperTrail.zoteroScope', scope]]);
   if (rows.length) {
     store.set(source.match(/const STORAGE_KEY = '([^']+)'/)[1], structuredClone(rows));
@@ -31,9 +35,11 @@ function page(t, url, locale, scope = 'personal', rows = [], articleY) {
     },
   });
   const api = w.eval(source.replace('init().catch(() => {});', `
-    if (libraryMode) routeActive = false;
-    else currentPaper = trackedRecord = { key: 'doi:10.5555/demo', doi: '10.5555/demo' };
-    ${articleY == null ? 'createWidget().openLibrary();' : 'loadRecords(); createWidget().autoOpen();'}
+    if (libraryMode) init();
+    else {
+      currentPaper = trackedRecord = { key: 'doi:10.5555/demo', doi: '10.5555/demo' };
+      ${articleY == null ? 'createWidget().openLibrary();' : 'loadRecords(); createWidget().autoOpen();'}
+    }
     return { widget, trackCurrentPage, get papers() { return records; },
       get pending() { return zoteroCheck?.probe?.pending || zoteroCheck?.pending; } };
   `));
@@ -53,6 +59,8 @@ function page(t, url, locale, scope = 'personal', rows = [], articleY) {
 
 test('library: show the connection, retry without a paper, translate and cancel when turned off', async t => {
   const {q, requests, choose, reply, api} = page(t, library, 'zh');
+  assert.equal(q('.panel').classList.contains('hidden'),false);
+  assert.equal(q('.panel').getAttribute('role'),'main');
   const indicator = q('.zotero-indicator'), status = q('.zotero-status'), retry = status.querySelector('button');
   assert.equal(q('#zotero-setting input[type="file"]'), null);
   assert.equal(q('[data-action="zotero"]').textContent, '导出到 Zotero');
@@ -361,4 +369,106 @@ test('article: touch, a brief pass, a drag or leaving the route cannot leave a p
   pointer(icon,'pointerdown',{buttons:1}); pointer(icon,'pointermove',{clientX:80,buttons:1});
   pointer(icon,'pointerup',{clientX:80}); visible(false);
   pointer(icon,'pointerenter'); api.widget.setAvailable(false); await settle(); visible(false);
+});
+
+// Run the shipped entry point (including document-start) with a controllable
+// parser and frame queue. No timers, real storage or network are needed here.
+async function startup(t, {url=library, type='text/plain', early=true, rows=[]}={}) {
+  const w = new JSDOM('<title>Test</title><body><pre>User-agent: *</pre></body>',
+    {url,runScripts:'outside-only',pretendToBeVisual:true}).window;
+  t.after(()=>w.close());
+  const doc=w.document;
+  await new Promise(resolve=>w.addEventListener('load',resolve,{once:true}));
+  const html=doc.documentElement;
+  if (early) html.remove();
+  let loading=early, root, next=0;
+  Object.defineProperties(doc,{readyState:{get:()=>loading?'loading':'complete'},contentType:{value:type}});
+  const stats={reads:0,writes:0,widgets:0}, frames=new Map();
+  const attach=w.Element.prototype.attachShadow;
+  w.Element.prototype.attachShadow=function(options){stats.widgets++;return root=attach.call(this,options);};
+  w.Element.prototype.scrollIntoView=()=>{};
+  const storage=source.match(/const STORAGE_KEY = '([^']+)'/)[1];
+  Object.assign(w,{
+    GM_getValue(key,fallback){
+      if (key===storage) { stats.reads++; return structuredClone(rows); }
+      if (key==='paperTrail.language') return 'en';
+      if (key==='paperTrail.zoteroScope') return 'off';
+      return fallback;
+    },
+    GM_setValue(){stats.writes++;},
+    requestAnimationFrame(fn){frames.set(++next,fn);return next;},
+    cancelAnimationFrame(id){frames.delete(id);},
+  });
+  w.eval(source);
+  return {w,doc,stats,frames,q:s=>root?.querySelector(s),all:s=>Array.from(root.querySelectorAll(s)),
+    async body(){doc.append(html);await Promise.resolve();},
+    async finish(){loading=false;doc.dispatchEvent(new w.Event('DOMContentLoaded'));await Promise.resolve();
+      w.dispatchEvent(new w.PageTransitionEvent('pageshow'));},
+    flush(){
+      for(let i=0;frames.size&&i<80;i++){
+        const [id,callback]=frames.entries().next().value;frames.delete(id);callback();
+      }
+      assert.equal(frames.size,0);
+    },
+  };
+}
+
+test('library takes over a streaming text document once, before DOMContentLoaded, including late text',async t=>{
+  assert.match(source,/^\/\/ @run-at\s+document-start$/m);
+  const tab=await startup(t);
+  assert.equal(tab.stats.reads,0);
+  await tab.body();
+  assert.ok(tab.q('.panel:not(.hidden) .empty'));
+  assert.equal(tab.doc.querySelector('pre'),null);
+  const host=tab.doc.getElementById('paper-trail-widget');
+  const extra=tab.doc.createElement('pre');extra.textContent='Disallow: /';
+  tab.doc.body.append(extra,'late text');await Promise.resolve();
+  assert.deepEqual([...tab.doc.body.childNodes],[host]);
+  tab.doc.documentElement.replaceChild(tab.doc.createElement('body'),tab.doc.body);
+  await Promise.resolve();
+  assert.equal(tab.doc.body.firstElementChild,host);
+  await tab.finish();
+  assert.deepEqual(tab.stats,{reads:1,writes:0,widgets:1});
+  const later=tab.doc.createElement('pre');tab.doc.body.append(later);await Promise.resolve();
+  assert.ok(later.isConnected,'parser observer disconnected');
+  tab.w.dispatchEvent(new tab.w.PageTransitionEvent('pageshow',{persisted:true}));
+  assert.equal(tab.stats.reads,2,'back/forward restore still checks history');
+});
+
+test('library accepts only its exact text routes; a failed read offers retry, never a writable empty list',async t=>{
+  for(const options of [{url:'https://github.com/robots.txt'},{url:library+'/other'},{type:'text/html'}]){
+    const tab=await startup(t,options);await tab.body();await tab.finish();
+    assert.ok(tab.doc.querySelector('pre'));assert.deepEqual(tab.stats,{reads:0,writes:0,widgets:0});
+  }
+  const failed=await startup(t,{rows:{invalid:true},early:false});
+  assert.ok(failed.doc.querySelector('[role=alert] button'));
+  assert.equal(failed.doc.querySelector('pre'),null);
+  assert.deepEqual(failed.stats,{reads:1,writes:0,widgets:0});
+  const dav=await startup(t,{url:library+'/webdav',early:false,rows:catalogRows});
+  assert.ok(dav.q('.settings-open #dav-setting'));assert.equal(dav.q('.record'),null);
+  assert.equal(dav.stats.reads,1);dav.q('.settings-back').click();assert.equal(dav.all('.record').length,5);
+});
+
+test('library fills its first page in order, preserves pagination and cancels stale batches on navigation',async t=>{
+  const rows=Array.from({length:91},(_,i)=>({...catalogRows[0],key:`paper-${i}`,title:`Article ${i}`,
+    lastSeenAt:new Date(Date.UTC(2026,0,i+1)).toISOString()}));
+  const tab=await startup(t,{rows,early:false});
+  const keys=()=>tab.all('.record').map(el=>el.dataset.key);
+  assert.equal(tab.q('.view-count').textContent,'91');assert.equal(keys()[0],'paper-90');
+  assert.ok(keys().length<80&&tab.frames.size===1);tab.flush();
+  assert.deepEqual(keys(),rows.slice().reverse().slice(0,80).map(row=>row.key));
+  tab.q('.more').click();assert.equal(keys().length,91);assert.equal(tab.q('.more'),null);
+  const switching=await startup(t,{rows,early:false});
+  switching.q('[data-pane=author]').click();switching.flush();
+  assert.ok(switching.q('.catalog-row'));assert.equal(switching.q('.record'),null);
+  const sorting=await startup(t,{rows,early:false});
+  const direction=sorting.q('.direction');direction.value='asc';direction.dispatchEvent(new sorting.w.Event('change'));
+  sorting.flush();assert.equal(sorting.all('.record').length,80);assert.equal(sorting.q('.record').dataset.key,'paper-0');
+});
+
+test('document-start defers publisher activation until the regular article DOM is ready',async t=>{
+  const tab=await startup(t,{url:'https://journal.example/doi/10.5555/early',type:'text/html'});
+  await tab.body();assert.equal(tab.stats.widgets,0);
+  await tab.finish();assert.equal(tab.stats.widgets,1);
+  assert.ok(tab.doc.querySelector('pre'));assert.equal(tab.q('.panel').getAttribute('role'),'dialog');
 });

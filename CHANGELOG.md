@@ -1,5 +1,6 @@
 # Changelog
 
+[0.18.3]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.3
 [0.18.2]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.2
 [0.18.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.1
 [0.18.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.0
@@ -30,6 +31,20 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.18.3] - 2026-12-31
+
+### English
+
+- The Library tab now requests `document-start` and can show your papers before the GitHub text page finishes loading. This reduces the `robots.txt` flash, though you may still see it briefly if the extension starts late.
+- Visible papers load first. Switching views, searching or sorting cancels pending batches. WebDAV setup opens directly, and a failed history read offers a reload button instead of a blank page.
+- Reopen the Library tab after updating. Article detection still waits for the page to be ready. No new permissions or history migration are required.
+
+### 简体中文
+
+- 论文库现在请求在 `document-start` 阶段启动，无需等 GitHub 文本页加载完毕就能显示论文，减少了打开时 `robots.txt` 原文闪现的情况。如果扩展注入较晚，原文仍可能短暂出现。
+- 优先显示首屏论文，切换视图、搜索或排序会取消尚未显示的旧批次。WebDAV 设置可直接打开。历史读取失败时会提供重新加载按钮，避免白屏。
+- 更新后请重新打开论文库标签页。普通论文页仍在页面就绪后开始识别。无需新增权限或迁移历史记录。
 
 ## [0.18.2] - 2026-12-30
 
