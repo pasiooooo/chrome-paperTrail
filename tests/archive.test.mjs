@@ -133,6 +133,20 @@ test('name alone cannot attach a profile; email plus full name can; a conflictin
   await session(store,campus,[],[{'@type':'Person',name:'Alex Example',email}]).trackCurrentPage();
   assert.deepEqual(store.rows[0].authorDetails[0].sources,[campus]);
 });
+test('explicit cross-links reconcile two saved profiles; conflicting IDs cannot take over either one', async () => {
+  const store = { rows: [] };
+  const visit = (url, sameAs) => session(store,url,[],[{'@type':'Person', name:'Alex Example',sameAs,jobTitle:'Professor'}]).trackCurrentPage();
+  await visit(scholar,[]); await visit(network,[]);
+  assert.equal(store.profiles.length,2);
+  await visit(scholar,[network]);
+  assert.equal(store.profiles.length,1);
+  assert.equal(store.profiles[0].author.links.length,2);
+  const before = structuredClone(store.profiles);
+  await visit(scholar,['https://www.researchgate.net/profile/Other-Example']);
+  assert.deepEqual(store.profiles,before);
+  assert.deepEqual(store.rows,[]);
+});
+
 
 test('one deletion preserves a concurrent record and prevents immediate re-addition in this document', async () => {
   const store={}; const current=session(store, undefined, [['citation_title','Article A'],['citation_doi','10.5555/A']]);

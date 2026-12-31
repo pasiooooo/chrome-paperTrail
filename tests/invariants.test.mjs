@@ -127,6 +127,53 @@ test('delayed DOI is equivalent to immediate DOI, even when another site already
   }
 });
 
+test('the actual tracker preserves plus signs and balanced parentheses, even on a shared landing page', async () => {
+  const store = new Map();
+  for (const suffix of ['a+1', 'a+2', 'book(1)']) {
+    const meta = { ...article, citation_doi: `https://doi.org/10.5555/${encodeURIComponent(suffix.toUpperCase())}` };
+    const p = open({ meta, store });
+    assert.equal(p.api.extractPaper().lookupDoi, `10.5555/${suffix}`);
+    await p.api.trackCurrentPage();
+    assert.equal(p.api.pin, `doi:10.5555/${suffix}`);
+  }
+  await open({ store, meta: { citation_title: 'Unknown paper' } }).api.trackCurrentPage();
+  const rows = store.get(STORAGE_KEY);
+  assert.deepEqual(ids(rows), ['doi:10.5555/a+1','doi:10.5555/a+2','doi:10.5555/book(1)',`url:${link}`]);
+  assert.ok(rows.every(row => row.visitCount === 1));
+  for (const value of ['10.5555/a@2', '10.5555/a/10.5555/b']) {
+    assert.equal(open({ meta: { ...article, citation_doi: value } }).api.extractPaper().doi, '');
+  }
+  assert.equal(open({ meta: { ...article, citation_doi: 'See 10.5555/a+1.' } }).api.extractPaper().lookupDoi, '');
+});
+
+test('an unsuccessful first write leaves neither a provisional row nor a claimed visit', async () => {
+  const store = new Map(), p = open({ meta: article, store });
+  let fail = true;
+  store.set = function(k,v) {
+    if (fail && k === STORAGE_KEY) { fail = false; throw new Error('quota'); }
+    return Map.prototype.set.call(this,k,v);
+  };
+  await p.api.trackCurrentPage();
+  assert.deepEqual([p.api.pin, p.api.rows.length, p.tab, store.has(STORAGE_KEY)], [undefined,0,{},false]);
+  await Promise.all([p.api.trackCurrentPage(),p.api.trackCurrentPage()]);
+  assert.equal(p.api.pin, key);
+  assert.deepEqual(store.get(STORAGE_KEY)[0].openTimes, [iso(midnight)]);
+});
+
+test('writers rebase without a revision notification and clear refuses a changed confirmation set', async () => {
+  const store = new Map([[REVISION_KEY,'same']]);
+  const left = open({store,meta:article}), right = open({store,meta:{...article,citation_doi:'10.5555/b'}});
+  left.api.loadRecords(); right.api.loadRecords();
+  await Promise.all([left.api.trackCurrentPage(),right.api.trackCurrentPage()]);
+  assert.equal(store.get(STORAGE_KEY).length,2);
+  const expected = new Set(ids(store.get(STORAGE_KEY)));
+  const latest = {key:'third',lastSeenAt:iso(midnight+2)};
+  store.get(STORAGE_KEY).push(latest);
+  await assert.rejects(right.api.removePapers(null,expected),/changed/);
+  await Promise.all([left.api.removePapers(key),right.api.removePapers('doi:10.5555/b')]);
+  assert.deepEqual(store.get(STORAGE_KEY),[latest]);
+});
+
 test('shared snapshots: live, missed and legacy updates converge without echoes or resurrection', async () => {
   for (const signal of ['live', 'missed', 'legacy']) {
     const p = open({ meta: article });

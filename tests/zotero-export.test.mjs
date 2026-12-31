@@ -6,6 +6,7 @@ import test from 'node:test';
 const source = readFileSync(new URL('../paperTrail.user.js', import.meta.url), 'utf8');
 const hook = new Script(source.replace('init().catch(() => {});', `return {
   zoteroExportItem, zoteroExportPlan, zoteroExistingIndex, zoteroWriteBatch,
+  prepareZoteroExport, writeZoteroExport, zoteroMatch, zoteroTarget,
 };`));
 
 const row = (key, extra = {}) => ({ key, title: `Paper ${key}`, doi: `10.5555/${key}`,
@@ -113,4 +114,45 @@ test('batch creation sends at most fifty items per request', async () => {
   }
   await pending;
   assert.equal(requests.length,5);
+});
+
+test('lookup and export agree on resolver URLs and excluded records; dates and links are safe', () => {
+  const {api} = session();
+  const sample = row('a+1',{publishedDate:'',receivedDate:'2021',acceptedDate:'2022',
+    link:'https://journal.example/view?id=123&session=private&ref=synthetic#fragment'});
+  const item = {key:'TEST2345',data:{itemType:'journalArticle',url:'https://doi.org/10.5555/a%2B1'}};
+  assert.equal(api.zoteroMatch([item],api.zoteroTarget(sample)).score,2);
+  assert.equal(api.zoteroExportPlan([sample],[item]).skipped,1);
+  for (const props of [{deleted:1},{itemType:'attachment'},{itemType:'annotation'},{itemType:'note'},{parentItem:'TEST1234'}]) {
+    const excluded = {...item,data:{...item.data,...props}};
+    assert.equal(api.zoteroMatch([excluded],api.zoteroTarget(sample)).score,0);
+    const [payload] = api.zoteroExportPlan([sample],[excluded]).items;
+    assert.equal(payload.date,undefined);
+    assert.equal(payload.url,'https://journal.example/view?id=123');
+  }
+});
+
+test('short pages advance by the actual count and missing pages block creation', async () => {
+  for (const missing of [false,true]) {
+    const {api,requests} = session();
+    const plan = api.prepareZoteroExport([row('hit')]);
+    const headers = 'Total-Results: 2\r\n';
+    respond(requests,0,[{data:row('other',{itemType:'journalArticle'})}],200,headers); await tick();
+    assert.equal(new URL(requests[1].url).searchParams.get('start'),'1');
+    respond(requests,1,missing ? [] : [{data:{itemType:'journalArticle',DOI:'10.5555/hit'}}],200,headers);
+    if (missing) await assert.rejects(plan,/incomplete/);
+    else assert.equal((await plan).skipped,1);
+    assert.ok(requests.every(r => r.method === 'GET'));
+  }
+});
+
+test('an interrupted second batch preserves the confirmed outcome and distinguishes unattempted rows', async () => {
+  const {api,requests} = session();
+  const work = api.writeZoteroExport(Array.from({length:101},()=>({itemType:'journalArticle'})));
+  respond(requests,0,{},200,'Zotero-Server-ID: example\r\n'); await tick();
+  respond(requests,1,{key:'example',remember:true}); await tick();
+  respond(requests,2,{successful:Array(49).fill('TEST1234'),failed:{49:{code:400}}}); await tick();
+  requests[3].onerror();
+  assert.deepEqual(structuredClone(await work),{created:49,failed:1,unknown:50,remaining:1,stopped:true});
+  assert.equal(requests.length,4);
 });

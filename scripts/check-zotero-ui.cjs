@@ -292,15 +292,18 @@ test('a new search disables stale actions; roles, detail and pane changes reset 
   const role=q('.role-filter');all.click();role.value='corresponding';role.dispatchEvent(new w.Event('change'));
   assert.ok(del.disabled && clear.disabled);all.click();assert.equal(q('.selection-count').textContent,'已选 1 篇');
   q('.author-button').click();assert.ok(del.disabled && !q('.actions').classList.contains('hidden'));
-  assert.ok(q('.export-menu').classList.contains('hidden') && clear.disabled);
-  all.click();assert.equal(q('.selection-count').textContent,'已选 2 篇');
+  assert.ok(!q('.export-menu').classList.contains('hidden') && clear.disabled);
+  assert.equal(q('.export-range').value,'results');assert.equal(role.value,'corresponding');
+  all.click();assert.equal(q('.selection-count').textContent,'已选 1 篇');
   q('.author-back').click();assert.ok(del.disabled);all.click();
   q('[data-pane=author]').click();assert.ok(q('.actions').classList.contains('hidden'));
   q('[data-pane=revisited]').click();assert.ok(del.disabled && clear.disabled);
   all.click();assert.equal(q('.selection-count').textContent,'已选 1 篇');
-  q('[data-pane=papers]').click();all.click();
+  q('[data-pane=papers]').click();assert.equal(role.value,'corresponding');
+  q('[data-pane=papers]').click();assert.equal(role.value,'all');all.click();
   const input=q('.library-search input');input.value='Demo Scholar';input.dispatchEvent(new w.Event('input'));
   assert.ok(del.disabled && all.disabled && clear.disabled && q('.paper-check').disabled);
+  assert.ok(q('[data-action=json]').disabled && q('[data-action=zotero]').disabled);
   await new Promise(resolve=>w.setTimeout(resolve,125));
   assert.equal(root.querySelectorAll('.paper-check').length,2);assert.equal(q('.paper-check:checked'),null);
   all.click();const prompts=[];w.confirm=msg=>{prompts.push(msg);return true;};
@@ -420,7 +423,8 @@ test('library: independent grouping, paper counts, localization and focus on the
   const target=q('.catalog-row [data-section$=vancouver]');
   assert.equal(target.parentElement.querySelector('.catalog-count').textContent,'1');
   q('.list').scrollTop=80; target.click();
-  assert.equal(root.querySelectorAll('.record').length,2);
+  assert.deepEqual(Array.from(root.querySelectorAll('.record'),r=>r.dataset.key),['paper:1']);
+  q('.remove-scope').click();assert.equal(root.querySelectorAll('.record').length,2);
   assert.ok(q('.unit-address .country-flag svg'));
   q('.author-back').click();
   assert.equal(root.activeElement.dataset.section,target.dataset.section);
@@ -484,17 +488,21 @@ test('Scholars: role, search and grouping compose, with independent detail filte
   search.value='Demo Scholar';search.dispatchEvent(new w.Event('input'));await new Promise(resolve=>w.setTimeout(resolve,125));
   assert.equal(q('.view-count').textContent,'1');assert.deepEqual(names(),['Demo Scholar','Demo Scholar']);
   const target=q('.catalog-row [data-paper-key="paper:1"]');target.click();
-  assert.equal(q('.role-filter').value,'either');assert.equal(root.querySelectorAll('.record').length,2);
+  assert.equal(q('.role-filter').value,'either');
+  assert.deepEqual(Array.from(root.querySelectorAll('.record'),r=>r.dataset.key),['paper:1']);
+  q('.remove-scope').click();assert.equal(root.querySelectorAll('.record').length,2);
   change(q('.role-filter'),'all');assert.equal(root.querySelectorAll('.record').length,3);
   q('.author-back').click();assert.equal(search.value,'Demo Scholar');assert.equal(role.value,'either');
   assert.equal(root.activeElement.dataset.paperKey,'paper:1');assert.equal(group.value,'institution');
+  q('.catalog-heading button').click();assert.equal(q('.role-filter').value,'either');q('.author-back').click();
   change(role,'both');assert.ok(q('.empty'));assert.equal(q('.view-count').textContent,'0');
   q('[data-pane=institution]').click();assert.ok(role.disabled&&role.parentElement.classList.contains('hidden'));
   assert.ok(names().includes('Online University'));
   q('[data-pane=settings]').click();choose('language','en');q('.settings-back').click();
   q('[data-pane=author]').click();assert.equal(role.selectedOptions[0].textContent,'First & corresponding');
-  assert.equal(role.getAttribute('aria-label'),'Role');assert.deepEqual(names(),['Both Roles']);
-  change(group,'none');change(role,'all');assert.deepEqual(names(),all);
+  assert.equal(role.getAttribute('aria-label'),'Role');assert.equal(search.value,'Demo Scholar');assert.deepEqual(names(),[]);
+  q('[data-pane=author]').click();assert.equal(search.value,'');assert.equal(group.value,'none');assert.equal(role.value,'all');
+  assert.deepEqual(names(),all);
   q('[data-pane=papers]').click();assert.equal(q('.role-filter').value,'all');
   assert.deepEqual(store.get(storage),rows);assert.deepEqual(store.get(profilesKey),profiles);assert.equal(requests.length,0);
 });
@@ -883,4 +891,59 @@ test('document-start defers publisher activation until the regular article DOM i
   await tab.body();assert.equal(tab.stats.widgets,0);
   await tab.finish();assert.equal(tab.stats.widgets,1);
   assert.ok(tab.doc.querySelector('pre'));assert.equal(tab.q('.panel').getAttribute('role'),'dialog');
+});
+
+test('papers: a name and role must match the same byline; title hits still use the paper role',async t=>{
+  const rows = catalogRows.slice(0,3).map((r,i)=>({...r,title:i===2?'Blair field notes':r.title,
+    authorDetails:[{name:'Other Example',isCorrespondingAuthor:true},{name:i<2?'Blair Example':'Third Example',isCorrespondingAuthor:i===1}]}));
+  const {q,w,root}=page(t,library,'en','off',rows);
+  const input=q('.library-search input');input.value='Blair';input.dispatchEvent(new w.Event('input'));
+  const role=q('.role-filter');role.value='corresponding';role.dispatchEvent(new w.Event('change'));
+  assert.deepEqual(Array.from(root.querySelectorAll('.record'),n=>n.dataset.key).sort(),['paper:1','paper:2']);
+  q('.select-all input').click();assert.equal(q('.export-range').selectedOptions[0].textContent,'Selected · 2');
+  q('[data-pane=author]').click();assert.equal(input.value,'');q('[data-pane=papers]').click();
+  assert.equal(input.value,'Blair');assert.equal(role.value,'corresponding');assert.equal(q('.export-range').value,'results');
+});
+
+test('a profile with unknown country cannot select papers from two namesake institutions',t=>{
+  const profiles=[{key:'scholar:Demo_123',lastSeenAt:'2026-06-01',author:{name:'Demo Person',profileAffiliations:['River University']}}];
+  const {q,root}=page(t,library,'en','off',[catalogRows[0],catalogRows[2]],undefined,{profiles});
+  q('[data-pane=institution]').click();
+  const buttons=Array.from(root.querySelectorAll('.catalog-row button'));
+  assert.deepEqual(buttons.map(n=>n.dataset.country).sort(),['','CA','US']);
+  const unknown=buttons.find(n=>n.dataset.country==='');
+  assert.equal(unknown.closest('.catalog-row').querySelector('.catalog-count').textContent,'0');
+  unknown.click();assert.equal(q('.record'),null);assert.ok(q('.select-all input').disabled);
+  assert.ok(q('[data-action=delete]').disabled);assert.equal(q('.view-count').textContent,'0 papers');
+});
+
+test('export takes one frozen selection, explicit All papers is separate, and checks do not start a write',async t=>{
+  const rows=catalogRows.map((r,i)=>({...r,doi:`10.5555/demo${i}`}));
+  const {q,w,requests}=page(t,library,'en','off',rows);
+  const files=[];Object.assign(w,{Blob,TextEncoder});
+  w.URL.createObjectURL=blob=>{files.push(blob);return 'blob:https://journal.example/sample';};
+  w.URL.revokeObjectURL=()=>{};w.HTMLAnchorElement.prototype.click=()=>{};
+  const check=q('[data-key="paper:1"] .paper-check'),toggle=q('#export-toggle'),range=q('.export-range');
+  check.click();toggle.click();assert.equal(range.value,'selected');q('[data-action=json]').click();
+  assert.deepEqual(JSON.parse(await files[0].text()).map(r=>r.key),['paper:1']);
+  toggle.click();range.value='all';range.dispatchEvent(new w.Event('change'));q('[data-action=json]').click();
+  assert.equal(JSON.parse(await files[1].text()).length,5);
+  toggle.click();assert.equal(range.value,'selected');q('[data-action=csv]').click();
+  assert.match(await files[2].text(),/Study 1/);assert.doesNotMatch(await files[2].text(),/Study 0/);
+  let prompt;w.confirm=m=>{prompt=m;return false;};
+  toggle.click();q('[data-action=zotero]').click();check.click();q('.select-all input').click();
+  requests[0].onload({status:200,response:[]});await new Promise(resolve=>setImmediate(resolve));
+  assert.match(prompt,/Create 1 journal article /);assert.equal(requests.length,1);
+});
+
+test('clear refuses intervening additions; local undo restores only deleted keys alongside later arrivals',async t=>{
+  const {q,w,store}=page(t,library,'en','off',catalogRows.slice(0,2));
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  w.confirm=()=>{store.set(storage,catalogRows.slice(0,3));return true;};
+  q('[data-action=clear]').click();await tick();
+  assert.equal(store.get(storage).length,3);assert.match(q('.toast').textContent,/changed/);
+  w.confirm=()=>true;q('[data-key="paper:1"] .paper-check').click();q('[data-action=delete]').click();await tick();
+  assert.equal(store.get(storage).length,2);store.set(storage,[...store.get(storage),catalogRows[3]]);
+  q('.undo').click();await tick();assert.deepEqual(Array.from(store.get(storage),r=>r.key).sort(),['paper:0','paper:1','paper:2','paper:3']);
+  assert.equal(q('.undo'),null);
 });

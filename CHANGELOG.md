@@ -1,5 +1,6 @@
 # Changelog
 
+[0.21.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.21.0
 [0.20.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.20.0
 [0.19.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.19.1
 [0.19.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.19.0
@@ -34,6 +35,24 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.21.0] - 2026-12-31
+
+### English
+
+- Canonicalize DOI, resolver URLs and source URLs without merging ambiguous identifiers; keep author identity tied to reliable personal evidence and preserve paper-specific roles and affiliations.
+- Rebase history, profile and delete writes on the latest shared snapshot, recover safely from first-write and WebDAV metadata failures, and prevent stale tabs from resurrecting or clearing newer records. Failed tracking remains retryable without adding a visit.
+- Align author, institution and location filters with the exact matching byline, preserve scoped detail navigation and focus, and make select-all, deletion and export use the same complete result set.
+- File and Zotero exports now show **Selected papers → Current results → All papers** with counts. Zotero pagination requires a complete read, excludes deleted/child items, removes unsafe URL parameters, and reports confirmed, failed, unknown and unattempted batch results.
+- Add short local undo for selected deletions when WebDAV is disconnected; keep synced deletion tombstones and full-library clear semantics distinct. No new permissions or storage keys were introduced.
+
+### 简体中文
+
+- 统一 DOI、解析器网址和来源网址的规范化规则，不合并含糊标识；学者身份只按可靠个人证据关联，论文署名角色和单位仍严格属于具体论文。
+- 记录、主页资料和删除写入都基于最新共享快照，首次写入失败和 WebDAV 元数据失败可安全恢复，旧标签页不会复活或清空新记录。跟踪失败可重试且不会多计访问。
+- 作者、机构和地点筛选严格对应命中的同一位署名，详情导航保留范围、查询、角色、滚动位置和焦点；全选、删除、导出共用完整结果集合。
+- 文件和 Zotero 导出显示“已选论文 → 当前结果 → 全部论文”及篇数。Zotero 必须完整读完分页，排除删除/子条目，移除不安全网址参数，并区分已确认、失败、未确认和未执行的批次结果。
+- 未连接 WebDAV 时，删除所选提供短时本地撤销；同步删除标记与全库清空保持不同语义。未新增权限或存储键。
 
 ## [0.20.0] - 2026-12-31
 

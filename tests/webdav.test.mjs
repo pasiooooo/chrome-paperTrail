@@ -6,6 +6,7 @@ import { Script } from 'node:vm';
 const source = readFileSync(new URL('../paperTrail.user.js', import.meta.url), 'utf8');
 const hook = new Script(source.replace('init().catch(() => {});', `return {
   mergeDav, parseDavDocument, validDavRow, davSnapshot, makeDavConnection, davFolder, runDav,
+  davMeta,
   recordPaper, removePapers, markDavChange, scheduleDav, REVISION_KEY, watchDav,
   DAV_KEY, DAV_META, DAV_STATUS, STORAGE_KEY, LANGUAGE_KEY, THEME_KEY, AUTO_OPEN_KEY,
 };`));
@@ -202,7 +203,7 @@ test('disconnecting during a GET prevents all writes; offline edits survive reco
   assert.equal(JSON.parse(body).papers.length,2);
 });
 
-test('a selection writes history and per-paper WebDAV markers once, never a global clear', async () => {
+test('a selection stages deletion before writing history and finalizes per-paper markers, never a global clear', async () => {
   const writes=[];
   const {api,store,calls}=client(()=>null,{
     GM_setValue(key,value){ writes.push(key); store.set(key,structuredClone(value)); },
@@ -212,7 +213,8 @@ test('a selection writes history and per-paper WebDAV markers once, never a glob
   await api.removePapers(new Set());
   assert.deepEqual(writes,[]);
   await api.removePapers(new Set([a.key,c.key,'missing']));
-  assert.deepEqual(writes,[api.STORAGE_KEY,api.REVISION_KEY,api.DAV_META]);
+  assert.deepEqual(writes,[api.DAV_META,api.STORAGE_KEY,api.REVISION_KEY,api.DAV_META]);
+  assert.equal(store.get(api.DAV_META).pending,undefined);
   assert.deepEqual(store.get(api.STORAGE_KEY),[b]);
   const meta=store.get(api.DAV_META);
   assert.equal(meta.cleared,0);
@@ -271,4 +273,27 @@ test('a local edit during PUT triggers a fresh merge before touching history', a
   assert.equal(calls.filter(c=>c.method==='PUT').length,2);
   assert.equal(store.get(api.STORAGE_KEY).length,2);
   assert.deepEqual(JSON.parse(body).papers,store.get(api.STORAGE_KEY));
+});
+
+test('failed intent, main write, or final marker cannot resurrect or delete the wrong paper', async () => {
+  for (const failure of ['intent','history','finalize']) {
+    let metaWrites=0;
+    const {api,store}=client(()=>null,{
+      GM_setValue(key,value) {
+        if (key===api.DAV_META && ++metaWrites===(failure==='intent'?1:failure==='finalize'?2:3)) throw Error('quota');
+        if (key===api.STORAGE_KEY && failure==='history') throw Error('quota');
+        store.set(key,structuredClone(value));
+      },
+    });
+    const saved=paper('doi:10.5555/a');
+    store.set(api.STORAGE_KEY,[saved]);
+    if (failure==='finalize') await api.removePapers(saved.key);
+    else await assert.rejects(api.removePapers(saved.key),/quota/);
+    const restarted=sandbox(store);
+    const n=failure==='finalize'?0:1;
+    assert.equal(store.get(api.STORAGE_KEY).length,n);
+    const view=restarted.davSnapshot(restarted.davMeta(store.get(api.DAV_KEY)));
+    assert.equal(restarted.mergeDav(view,doc([saved])).papers.length,n);
+    assert.equal(Boolean(view.deleted[saved.key]),n===0);
+  }
 });
