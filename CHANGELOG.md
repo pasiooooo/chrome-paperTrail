@@ -1,5 +1,6 @@
 # Changelog
 
+[0.19.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.19.0
 [0.18.3]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.3
 [0.18.2]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.2
 [0.18.1]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.18.1
@@ -31,6 +32,26 @@
 [0.1.0]: https://github.com/pasiooooo/chrome-paperTrail/releases/tag/v0.1.0
 
 ## [Unreleased]
+
+## [0.19.0] - 2026-12-31
+
+### English
+
+- Find ResearchGate, Google Scholar and ORCID profiles you visit under **Library → Scholars**, even if you have not saved any of their papers. Later papers appear when a byline matches unambiguously. Profile visits never count as paper opens.
+- Author pages now follow the same panel settings as papers: scroll down to hide the panel, return to the top to restore it, or close it manually to keep it closed on that page.
+- Check one or more papers and use the trash icon at the bottom to delete them after confirmation. **Select all** covers every result matching the current filters, including papers not yet displayed. Each paper counts once across groups. Deletions also sync if WebDAV is enabled.
+- The floating panel and Library now use icon buttons with hover labels. The export menu offers **Excel**, **CSV**, **JSON** and **Zotero**. All four still use the full paper history, not the checked papers.
+- Independent profiles stay on this device. They are separate from paper exports, WebDAV sync and clearing paper history. To remove a profile, use the trash icon beside the name. Author details already attached to papers still travel with them.
+- Update the existing Tampermonkey entry and reload open paper, profile and Library tabs. No new permissions or history migration are required.
+
+### 简体中文
+
+- 访问 ResearchGate、Google Scholar 或 ORCID 个人主页后，即使还没保存过这位学者的论文，也能在**独立论文库 → 学者**中找回主页。以后记录到能唯一匹配的论文时会自动关联。访问主页不计入论文打开次数。
+- 作者页与论文页共用面板设置：下滑收起，回顶恢复。手动关闭后，本页不再自动弹出。
+- 勾选一篇或多篇论文，点击底栏垃圾桶并确认即可删除。“全选”覆盖当前筛选结果，包括尚未显示的论文。同一篇论文跨组只计一次。启用 WebDAV 后，删除也会同步到其他设备。
+- 悬浮面板和独立论文库的底栏改用图标，悬停可查看用途。导出菜单提供 **Excel**、**CSV**、**JSON** 和 **Zotero**，四项仍导出全部论文，不受勾选影响。
+- 独立学者主页仅保存在本机，不随论文导出、同步到 WebDAV 或在清空论文时移除。点击姓名旁的垃圾桶可单独移除主页。已附在论文上的署名资料仍随论文导出和同步。
+- 请在 Tampermonkey 原条目中更新脚本，再刷新已打开的论文、学者主页和论文库标签页。无需新增权限或迁移历史记录。
 
 ## [0.18.3] - 2026-12-31
 

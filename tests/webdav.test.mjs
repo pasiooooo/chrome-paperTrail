@@ -202,6 +202,38 @@ test('disconnecting during a GET prevents all writes; offline edits survive reco
   assert.equal(JSON.parse(body).papers.length,2);
 });
 
+test('a selection writes history and per-paper WebDAV markers once, never a global clear', async () => {
+  const writes=[];
+  const {api,store,calls}=client(()=>null,{
+    GM_setValue(key,value){ writes.push(key); store.set(key,structuredClone(value)); },
+  });
+  const [a,b,c]=['a','b','c'].map(key=>paper(`doi:10.5555/${key}`));
+  store.set(api.STORAGE_KEY,[a,b,c]);
+  await api.removePapers(new Set());
+  assert.deepEqual(writes,[]);
+  await api.removePapers(new Set([a.key,c.key,'missing']));
+  assert.deepEqual(writes,[api.STORAGE_KEY,api.REVISION_KEY,api.DAV_META]);
+  assert.deepEqual(store.get(api.STORAGE_KEY),[b]);
+  const meta=store.get(api.DAV_META);
+  assert.equal(meta.cleared,0);
+  assert.ok(meta.deleted[a.key] && meta.deleted[a.key]===meta.deleted[c.key]);
+  assert.ok(meta.deleted['alias:url:'+a.sourceUrls[0]]);
+  assert.equal(meta.deleted[b.key],undefined);
+  await api.removePapers(new Set([b.key]));
+  assert.equal(store.get(api.DAV_META).cleared,0);
+  assert.ok(store.get(api.DAV_META).deleted[b.key]);
+  assert.deepEqual(calls,[]);
+});
+
+test('a failed batch write leaves history and remote deletion markers untouched', async () => {
+  const {api,store}=client(()=>null,{GM_setValue(){throw Error('storage full');}});
+  const rows=[paper('doi:10.5555/a'),paper('doi:10.5555/b')];
+  store.set(api.STORAGE_KEY,rows);
+  await assert.rejects(api.removePapers(new Set(rows.map(row=>row.key))),/storage full/);
+  assert.equal(store.get(api.STORAGE_KEY),rows);
+  assert.equal(store.has(api.DAV_META),false);
+});
+
 test('deleting a DOI never deletes a different DOI with the same source URL', async () => {
   const {api,store}=client(()=>null,{Date:class extends Date {
     static now() { return Date.parse('2026-12-28T12:00:00.000Z'); }

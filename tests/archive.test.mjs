@@ -4,6 +4,7 @@ import { Script } from 'node:vm';
 import test from 'node:test';
 
 const code = readFileSync(new URL('../paperTrail.user.js', import.meta.url), 'utf8');
+const profilesKey = code.match(/const PROFILES_KEY = '([^']+)'/)[1];
 const script = new Script(code.replace('init().catch(() => {});', `
   widget = { refreshIfOpen() {}, showToast() {} };
   return {person, validOrcid, identityKeys, authorIndex, profileId, trackCurrentPage, removePapers,
@@ -27,8 +28,11 @@ function session(store = {}, url = 'https://journal.example/article', meta = [],
   };
   const sandbox = {
     document, URL, location: new URL(url), performance: { getEntriesByType: () => [{type:'navigate'}] },
-    GM_getValue: (_, fallback) => structuredClone(store.rows ?? fallback),
-    GM_setValue: (_, data) => { store.rows = structuredClone(data); store.writes = (store.writes || 0) + 1; },
+    GM_getValue: (key, fallback) => structuredClone((key === profilesKey ? store.profiles : store.rows) ?? fallback),
+    GM_setValue: (key, data) => {
+      if (key === profilesKey) { store.profiles = structuredClone(data); return; }
+      store.rows = structuredClone(data); store.writes = (store.writes || 0) + 1;
+    },
     GM_getTab: cb => cb(structuredClone(store.tab || {})), GM_saveTab: tab => {store.tab = structuredClone(tab);},
   };
   return script.runInNewContext(sandbox);
@@ -158,4 +162,17 @@ test('faculty directory endpoints never become a shared identity after query cle
 test('a citation on Scholar is not an author profile, even after URL normalization', () => {
   const link = scholar + '&citation_for_view=other';
   assert.equal(api.identityKeys(person('Alex Example', { links: [link] })).length, 0);
+});
+
+test('independent profiles deduplicate stable links across visits and never join on name alone',async()=>{
+  const store={};
+  const visit=(url,details={})=>session(store,url,[],[{'@type':'ProfilePage',mainEntity:{'@type':'Person',name:'Alex Example',...details}}]).trackCurrentPage();
+  await visit(scholar);await visit(scholar+'&oi=sra');
+  assert.equal(store.profiles.length,1);assert.equal(store.profiles[0].key,'scholar:example01');
+  await visit(network);assert.equal(store.profiles.length,2);
+  await visit(network+'/research',{sameAs:`https://orcid.org/${primary}`});
+  await visit(`https://orcid.org/${primary}`,{jobTitle:'Researcher'});
+  assert.equal(store.profiles.length,2);assert.equal(store.profiles[0].author.orcid,primary);
+  assert.ok(store.profiles[0].author.links.includes(network));assert.equal(store.rows,undefined);
+  assert.equal(api.profileId(scholar+'&user=another'),'');assert.equal(api.profileId(network+'/publication/123'),'');
 });

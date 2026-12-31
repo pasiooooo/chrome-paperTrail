@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Paper Trail
 // @namespace    local.paper-reading-tracker
-// @version      0.18.3
+// @version      0.19.0
 // @description  Paper Trail records papers you open and groups visits by DOI.
 // @description:zh-CN  Paper Trail 自动记录打开的论文，按 DOI 去重。
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDMyIDMyIj4KICA8dGl0bGU+UGFwZXIgVHJhaWw8L3RpdGxlPgogIDxjaXJjbGUgY2xhc3M9Im9yYml0LWNvcmUiIGN4PSIxNiIgY3k9IjE2IiByPSI1LjIiIGZpbGw9IiMyOTM0MzYiLz4KICA8cGF0aCBjbGFzcz0ib3JiaXQtb3BlbiIgZD0iTTUgMTZjMC01LjQgNC45LTkuNiAxMS05LjZzMTEgNC4yIDExIDkuNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjM2M3ZTlkIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+CiAgPHBhdGggY2xhc3M9Im9yYml0LXNwYXJrIiBkaXNwbGF5PSJub25lIiBkPSJtMjQuNCA4LjMgMS40IDMuMiAzLjIgMS40LTMuMiAxLjQtMS40IDMuMi0xLjQtMy4yLTMuMi0xLjQgMy4yLTEuNHoiIGZpbGw9IiNjNjVhNDMiLz4KICA8cGF0aCBjbGFzcz0ib3JiaXQtY29tcGxldGUiIGRpc3BsYXk9Im5vbmUiIGQ9Ik01IDE2YzAtNS40IDQuOS05LjYgMTEtOS42czExIDQuMiAxMSA5LjYtNC45IDkuNi0xMSA5LjZTNSAyMS40IDUgMTZaIiBmaWxsPSJub25lIiBzdHJva2U9IiMzYzdlOWQiIHN0cm9rZS13aWR0aD0iMS41Ii8+CiAgPHBhdGggY2xhc3M9Im9yYml0LWNoZWNrIiBkaXNwbGF5PSJub25lIiBkPSJtMTMuNSAxNiAxLjggMS44IDMuNS00IiBmaWxsPSJub25lIiBzdHJva2U9IiMzYzdlOWQiIHN0cm9rZS13aWR0aD0iMS4xNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+Cjwvc3ZnPgo=
@@ -36,6 +36,7 @@
 
   const STORAGE_KEY = 'paper-reading-tracker.records.v1';
   const REVISION_KEY = `${STORAGE_KEY}.revision`;
+  const PROFILES_KEY = 'paperTrail.people';
   const WIDGET_ID = 'paper-trail-widget';
   const LIBRARY_URL = 'https://github.com/robots.txt#paper-trail-library';
   const DAV_SETUP_URL = `${LIBRARY_URL}/webdav`;
@@ -78,6 +79,8 @@
   let pendingEmail = null;
   const disclosureOwners = new WeakMap();
   let matchedProfile = null;
+  let savedProfiles = null;
+  let profileSnapshot = '';
   let profileNotice = '';
   let widget = null;
 
@@ -441,7 +444,7 @@
     if (!href) return '';
     const url = new URL(href);
     if (/%7B%7B/i.test(url.pathname) || (/^(?:www\.)?orcid\.org$/i.test(url.hostname) && !validOrcid(url.pathname.slice(1)))) return '';
-    if (/^scholar\.google\./.test(url.hostname) && (url.searchParams.has('view_op') || url.searchParams.has('citation_for_view'))) return '';
+    if (/^scholar\.google\./.test(url.hostname) && !scholarProfileId(url)) return '';
     url.hash = '';
     // Keep identity parameters, never tracking, login or signed query strings.
     for (const param of [...url.searchParams.keys()]) {
@@ -1417,6 +1420,13 @@
     return url && url !== authorLink(location.href) && !/\/(?:search|login|sign-?in)(?:\/|\?|$)/i.test(new URL(url).pathname) ? url : '';
   }
 
+  function scholarProfileId(url) {
+    const users = url.searchParams.getAll('user');
+    if (users.length !== 1 || !/^[\w-]+$/.test(users[0]) || url.searchParams.has('citation_for_view') ||
+        url.searchParams.getAll('view_op').some((op) => op !== 'list_works')) return '';
+    return users[0];
+  }
+
   // Only identifiers belonging to an individual can join bylines. A lab, search
   // result, journal, domain or plain name is never an identity key.
   function profileId(href) {
@@ -1429,10 +1439,13 @@
       return id ? `orcid:${id}` : '';
     }
     if (/^scholar\.google\.(?:com|[a-z]{2}|(?:com|co)\.[a-z]{2})$/.test(host) && path === '/citations') {
-      const id = url.searchParams.get('user');
-      if (id && /^[\w-]+$/.test(id) && !url.searchParams.has('view_op') && !url.searchParams.has('citation_for_view')) return `scholar:${id}`;
+      const id = scholarProfileId(url);
+      if (id) return `scholar:${id}`;
     }
-    if (host === 'researchgate.net' && /^\/profile\/[^/]+$/.test(path)) return `rg:${path.slice(9)}`;
+    if (host === 'researchgate.net') {
+      const slug = path.match(/^\/profile\/([^/]+)(?:\/(?:research|publications|about))?$/)?.[1];
+      if (slug && !/^(?:login|register|edit|settings|search)$/i.test(slug)) return `rg:${slug}`;
+    }
     // ScienceDirect author routes and the corresponding Scopus author page
     // carry the same numeric Author ID. Never match a name slug or a search URL.
     const sd = host === 'sciencedirect.com' && path.match(/^\/author\/(\d+)(?:\/[^/]+)?$/);
@@ -2583,7 +2596,25 @@
     }
     const groups = [...new Set(refs.map((r) => r.group))];
     for (const group of groups) group.lead = preferredByline(group.refs);
-    return { byPaper, buckets, groups };
+    const index = { byPaper, buckets, groups, byProfile: new Map() };
+    // Profiles can annotate one byline group, but never act as papers or bridge
+    // two candidate groups. Leave the paper-only index and counts intact.
+    if (rows === records && savedProfiles) {
+      for (const profile of savedProfiles) {
+        const { key, author } = profile;
+        const slot = { profileKey: key, author };
+        let group = profileMatches(author, index)[0]?.group;
+        if (group?.profiles && identityConflict([author, ...group.profiles.map((p) => p.author)])) group = null;
+        if (!group) {
+          group = { lead: slot, refs: [] };
+          groups.push(group);
+        }
+        (group.profiles ??= []).push(profile);
+        slot.group = group;
+        index.byProfile.set(key, slot);
+      }
+    }
+    return index;
   }
 
   // A profile is a read-only projection of one confirmed identity. An incomplete
@@ -2624,7 +2655,8 @@
 
   function authorSummary(group) {
     const refs = [...group.refs].sort((a,b) => a.row.key < b.row.key ? -1 : a.row.key > b.row.key ? 1 : 0);
-    const info = combinePeople([group.lead, ...refs.filter((r) => r !== group.lead)].map((r) => r.author));
+    const people = refs.length ? [group.lead, ...refs.filter((r) => r !== group.lead)] : [];
+    const info = combinePeople([...people, ...(group.profiles || [])].map((r) => r.author));
     return { info, units: profileUnits(refs) };
   }
 
@@ -2654,29 +2686,43 @@
     const items = readJsonLd();
     const page = items.find((n) => jsonLdTypes(n).includes('profilepage'));
     const people = items.filter((n) => jsonLdTypes(n).includes('person'));
-    if (!page?.mainEntity && people.length > 1) return null;
-    const owner = resolveNode(page?.mainEntity, items) || (people.length === 1 ? people[0] : null);
+    const owners = people.filter((p) => [p.url, p['@id']].some((url) => id && profileId(url) === id));
+    const owner = resolveNode(page?.mainEntity, items) || (owners.length === 1 ? owners[0] : people.length === 1 ? people[0] : null);
+    if (!owner && people.length > 1 && !['scholar', 'rg'].includes(site)) return null;
     if (site === 'campus' && !page && (getFirstMeta('citation_title', 'citation_doi') || findArticleJsonLd(items))) return null;
     const selectors = {
       scopus: '[data-testid="author-profile-header"], [data-testid="author-details-header"], [data-testid="author-header"], .author-profile-header, .author-details-header, .author-header, #authorProfileHeader, [itemtype$="/Person"]',
       scholar: '#gsc_prf_i',
-      orcid: 'app-record-header, app-record-personal, .record-header, .personal-info, [itemtype$="/Person"]',
-      rg: '[data-testid="profile-header"], .profile-header, .researcher-info, [itemtype$="/Person"], [class*="profile-header__info"]',
+      orcid: 'app-record-header, app-record-personal, app-record-name, .record-header, .personal-info, [itemtype$="/Person"]',
+      rg: '[data-testid="profile-header"], [data-testid="profile-overview"], .profile-header, .researcher-info, [class*="profile-header__info"]',
       campus: '[itemtype$="/Person"], .faculty-profile, .person-profile, .profile-header, .faculty-info, .profile-info, .person-info, .teacher-info, .staff-profile',
     };
-    const panels = document.querySelectorAll(selectors[site]);
-    if (site !== 'orcid' && panels.length > 1 && !Array.from(panels).every((el) => panels[0].contains(el))) return null;
+    let panels = Array.from(document.querySelectorAll(selectors[site])).filter((node) => !node.closest(unrelated));
+    if (!panels.length && site === 'rg') {
+      panels = Array.from(document.querySelectorAll('[itemtype$="/Person"]')).filter((node) =>
+        !node.closest(unrelated) && (node.querySelector('h1') || profileId(node.getAttribute('itemid')) === id));
+    }
+    if (site !== 'orcid' && panels.length > 1 && !panels.every((el) => panels[0].contains(el))) return null;
     const scopusName = site === 'scopus' && (document.querySelector('[data-testid="author-name"], [data-testid="author-profile-name"]') ||
       document.querySelector('main h1, h1, .author-profile-header .author-name'));
     const root = panels[0] || (scopusName && (scopusName.closest?.('header, .author-profile, .author-details, [data-testid="author-profile"]') || scopusName.parentElement)) ||
       (site === 'campus' && id ? document.querySelector('main header, main .contact-info, main .profile') : null);
     if (site === 'campus' && !root && !id && !page && !owner) return null;
-    const structured = owner && jsonLdTypes(owner).includes('person') ? fromJsonAuthor(owner, items) : null;
-    const label = textOf(root?.querySelector('#gsc_prf_in, [itemprop="name"], h1, .profile-name, .name, .record-name')) ||
-      textOf(document.querySelector('h1, #gsc_prf_in, app-record-name .name'));
-    const name = structured?.name || textOf(scopusName) || label;
+    const rgName = '[data-testid="profile-name"], [data-testid="profile-header-name"], .profile-header__name';
+    const primaryName = site === 'scholar' ? document.querySelector('#gsc_prf_in') : site === 'rg' ?
+      root?.querySelector(rgName) || document.querySelector(rgName) : site === 'orcid' ?
+        document.querySelector('app-record-name .name, app-record-header .record-name') : null;
+    const header = textOf(primaryName) || textOf(root?.querySelector('h1, [itemprop="name"], .profile-name, .name, .record-name'));
+    const label = header || (site !== 'scholar' ? textOf(document.querySelector('h1')) : '');
+    const useOwner = owner && jsonLdTypes(owner).includes('person') && (!['scholar','rg'].includes(site) ||
+      page?.mainEntity || owners.includes(owner) || (!label && !owner.url) || nameKey(labelOf(owner)) === nameKey(label));
+    const structured = useOwner ? fromJsonAuthor(owner, items) : null;
+    const rgTitle = site === 'rg' && [getFirstMeta('og:title'), document.title].find((title) =>
+      /^[^|]+\|.+\|\s*ResearchGate\s*$/i.test(title));
+    const name = structured?.name || textOf(scopusName) || label || (rgTitle && cleanText(rgTitle.split('|')[0]));
+    if (/^(?:researchgate|google scholar|orcid|profile|publications|page not found|access denied|sign ?in|log ?in|join researchgate|登录|注册|个人资料)(?:\b|$)/i.test(name)) return null;
     if (site === 'scopus' && /^(?:scopus|author (?:details|profile|search)|access denied|sign ?in|log ?in|welcome|作者详情|登录)(?:\b|$)/i.test(name)) return null;
-    if (!name || name.length > 160 || isPlaceholderTitle(name)) return null;
+    if (!name || name.length > 160 || !/\p{L}/u.test(name) || isPlaceholderTitle(name)) return null;
     // Never scan a whole page of coauthors, publications or directory listings.
     const data = contactInfo(site === 'scopus' && root?.matches?.('html,body,main') ? scopusName : root);
     if (site === 'orcid') {
@@ -2686,8 +2732,9 @@
       }
     }
     data.links = data.links.filter((href) => profileId(href) || (webLink(href) && isCampus(new URL(webLink(href)).hostname)));
-    data.links.push(location.href);
-    data.sources = [location.href];
+    const source = site === 'rg' ? `https://www.researchgate.net/profile/${id.slice(3)}` : authorLink(location.href);
+    data.links.push(source);
+    data.sources = [source];
     data.orcid.push(...getMetaValues('orcid', 'profile:orcid'));
     if (site === 'scopus' && root && !root.matches?.('html,body,main')) {
       for (const node of root.querySelectorAll('[data-testid="author-affiliation"], [data-testid="affiliation"], .affiliation-name')) {
@@ -2697,8 +2744,8 @@
       for (const node of root.querySelectorAll('[data-testid="orcid"], [data-orcid-id]')) data.orcid.push(node.getAttribute('data-orcid-id') || textOf(node));
     }
     if (site === 'scholar' && root) {
-      const affiliation = root.querySelector('.gsc_prf_il');
-      if (affiliation && !affiliation.id) data.affiliations.push(textOf(affiliation));
+      const affiliation = root.querySelector('.gsc_prf_il:not([id])');
+      if (affiliation) data.affiliations.push(textOf(affiliation));
       data.subjects = Array.from(root.querySelectorAll('#gsc_prf_int a'), textOf);
     }
     const parts = [person(name, data)];
@@ -2707,25 +2754,79 @@
     return combinePeople(parts);
   }
 
-  function profileMatches(profile) {
+  function profileMatches(profile, index = authorIndex(records)) {
     const keys = identityKeys(profile);
     if (!keys.length || identityConflict([profile])) return [];
-    const { buckets } = authorIndex(records);
+    const { buckets } = index;
     const matches = new Set(keys.flatMap((key) => buckets.get(key) || []).map((ref) => ref.group));
     if (matches.size !== 1) return [];
     const [{ refs }] = matches;
     return identityConflict([profile, ...refs.map((r) => r.author)]) ? [] : refs;
   }
 
+  // These visits have their own local store. Never put a synthetic article in
+  // paper history, publish a profile as a WebDAV edit, or use site localStorage.
+  function setProfiles(next) {
+    if (!Array.isArray(next) || !next.every((p) => p?.author?.name && typeof p.key === 'string' && p.lastSeenAt)) {
+      throw new Error('Invalid profile history');
+    }
+    if (savedProfiles && JSON.stringify(savedProfiles) === JSON.stringify(next)) return false;
+    if (matchedProfile?.profileKey && !next.some((p) => p.key === matchedProfile.profileKey)) {
+      removedInDocument.add(profileId(location.href));
+      matchedProfile = null;
+    }
+    savedProfiles = next;
+    dataGeneration++;
+    historyQueries.clear();
+    return true;
+  }
+
+  function loadProfiles(refresh = false) {
+    if ((!refresh && savedProfiles) || typeof GM_getValue !== 'function') return false;
+    return setProfiles(GM_getValue(PROFILES_KEY, []));
+  }
+
+  async function saveProfiles(next) {
+    await GM_setValue(PROFILES_KEY, next);
+    setProfiles(next);
+  }
+
+  async function rememberProfile(key, author) {
+    loadProfiles(true);
+    if (removedInDocument.has(key)) return null;
+    const keys = new Set(identityKeys(author));
+    const matches = savedProfiles.filter((p) => identityKeys(p.author).some((id) => keys.has(id)));
+    const direct = matches.find((p) => p.key === key) || matches.find((p) => identityKeys(p.author).includes(key));
+    if (direct && identityConflict([direct.author, author])) return null;
+    const prior = direct || (matches.length === 1 && !identityConflict([matches[0].author, author]) ? matches[0] : null);
+    const now = new Date().toISOString();
+    const entry = { key: prior?.key || key, firstSeenAt: prior?.firstSeenAt || now,
+      lastSeenAt: prior && matchedProfile?.profileKey === prior.key ? prior.lastSeenAt : now,
+      author: prior ? combinePeople([prior.author, author]) : author };
+    if (JSON.stringify(entry) !== JSON.stringify(prior)) {
+      await saveProfiles([entry, ...savedProfiles.filter((p) => p !== prior)].slice(0, MAX_RECORDS));
+    }
+    return entry;
+  }
+
   async function syncAuthorProfile(profile, token) {
     if (token !== navigationToken) return false;
     loadRecords();
-    const refs = profileMatches(profile);
-    matchedProfile = refs.length ? profile : null;
-    if (!refs.length) return false;
+    const key = profileId(location.href);
+    if (removedInDocument.has(key)) return false;
     // A current profile is not evidence that an older paper carried that address.
-    const personal = { ...profile, affiliations: [], affiliationDetails: [],
-      profileAffiliations: unique([...values(profile.affiliations), ...values(profile.affiliationDetails).map((u) => u.raw)]) };
+    let personal = person(profile.name, { ...profile, affiliations: [], affiliationDetails: [],
+      profileAffiliations: unique([...values(profile.profileAffiliations), ...values(profile.affiliations),
+        ...values(profile.affiliationDetails).map((u) => u.raw)]) });
+    let saved;
+    if (/^(?:scholar|rg|orcid):/.test(key) && identityKeys(personal).includes(key) &&
+        typeof GM_getValue === 'function' && typeof GM_setValue === 'function') {
+      saved = await rememberProfile(key, personal);
+      if (token !== navigationToken || removedInDocument.has(key)) return false;
+      if (saved) personal = saved.author;
+    }
+    const refs = profileMatches(personal);
+    matchedProfile = saved ? { ...personal, profileKey: saved.key } : refs.length ? profile : null;
     const edited = [];
     for (const { row, index, author } of refs) {
       const updated = signedAuthor(combinePeople([author, personal]), index, author.isCorrespondingAuthor, author.isCoFirstAuthor);
@@ -2736,7 +2837,7 @@
       edited.push(row.key);
     }
     if (edited.length) await saveRecords({ edited });
-    return edited.length > 0;
+    return Boolean(saved || edited.length);
   }
 
   // Bounded text sampling avoids forcing layout with body.innerText on long articles.
@@ -2936,7 +3037,10 @@
   }
 
   function catchUp() {
-    try { loadRecords(); }
+    try {
+      loadRecords();
+      if (savedProfiles && loadProfiles(true)) widget?.refreshIfOpen();
+    }
     catch { widget?.showToast(text.storageError); }
   }
 
@@ -2957,6 +3061,13 @@
     listening = true;
     if (!libraryMode) document.addEventListener('click', followAuthorControl, true);
     if (typeof GM_addValueChangeListener === 'function') {
+      try {
+        GM_addValueChangeListener(PROFILES_KEY, (_key, _old, next, remote) => {
+          if (!savedProfiles || remote === false) return;
+          try { if (setProfiles(next ?? [])) widget?.refreshIfOpen(); }
+          catch { widget?.showToast(text.storageError); }
+        });
+      } catch { /* Refresh an open directory on focus instead. */ }
       try {
         GM_addValueChangeListener(STORAGE_KEY, (_key, _old, next, remote) => {
           if (remote === false) return;
@@ -3119,7 +3230,7 @@
       quickZotero: 'Shift+click or Shift+Enter to open the matched Zotero item.',
       orbitFresh: 'First recorded on this page.', orbitTrace: 'In your reading history.',
       zoteroTest: 'Test connection', zoteroChecked: 'Last checked',
-      zoteroExport: 'Export to Zotero', zoteroExporting: 'Exporting to Zotero…', zoteroPreparing: 'Checking Zotero items…',
+      zoteroExporting: 'Exporting to Zotero…', zoteroPreparing: 'Checking Zotero items…',
       zoteroConfirm: (create, skip, invalid) => `Create ${create} journal article${create === 1 ? '' : 's'} in Zotero My Library?${skip ? `\n\n${skip} exact item${skip === 1 ? '' : 's'} will be skipped.` : ''}${invalid ? `\n${invalid} record${invalid === 1 ? '' : 's'} has no DOI or safe URL and will be ignored.` : ''}`,
       zoteroDone: (created, skipped, failed) => `Zotero export complete: ${created} created, ${skipped} skipped${failed ? `, ${failed} failed` : ''}.`,
       zoteroNone: 'No saved paper has a DOI or safe URL to export.',
@@ -3159,11 +3270,12 @@
       order: 'Order', groupPapers: 'Papers in group', groupPlaces: 'Group by location',
       groupLabels: { institution: 'By institution', country: 'By country', region: 'By state / region', city: 'By city' },
       expandPlace: 'Expand', collapsePlace: 'Collapse',
-      autoOpen: 'Open automatically', autoOpenHelp: 'Hide the panel as you scroll and reopen it at the top of a paper. Closing it manually stops this on the current page. Hover over the icon to preview.',
+      autoOpen: 'Open automatically', autoOpenHelp: 'On papers and author profiles, hide the panel as you scroll and reopen it at the top. Closing it manually stops this on the current page. Hover over the icon to preview.',
       moveIcon: 'Drag or use arrow keys to move. Home resets the position.',
       resize: 'Resize panel', resizeHint: 'Drag or use arrow keys to resize. Double-click or press Home to reset.',
       preferenceError: 'Could not save the setting.',
-      excel: 'Export Excel', csv: 'Export CSV', json: 'Export JSON', clear: 'Clear history', delete: 'Delete paper', back: 'All papers',
+      export: 'Export', clear: 'Clear history', back: 'All papers',
+      selectPaper: 'Select paper', selectAll: 'Select all', selectedCount: (n) => `${n} selected`, deleteSelected: 'Delete selected',
       exporting: 'Exporting…', exportFailed: 'Could not create the workbook. Export JSON instead.',
       excelLimit: 'Excel size limit reached. Export JSON to keep all details.',
       sheets: { papers: 'Papers', authors: 'Authors', units: 'Institutions', visits: 'Visits', paperId: 'Paper ID',
@@ -3181,7 +3293,9 @@
       previous: 'Back', website: 'Website', noSaved: 'No papers left in this view.',
       both: 'First & corresponding', noResults: 'No papers match this role.',
       asc: 'Ascending', desc: 'Descending', unknown: 'Unspecified', more: 'Show more',
-      confirmClear: 'Delete all papers and their author details? This cannot be undone.', confirmDelete: 'Delete this paper from your history?',
+      confirmClear: 'Delete all papers and their author details? This cannot be undone.',
+      confirmDelete: 'Delete this paper from your history? This cannot be undone.',
+      confirmSelected: (n) => `Delete the ${n} selected papers from your history? This cannot be undone.`,
       empty: 'No papers yet. Open an article page to save it here.', untitled: 'Untitled paper', noAuthors: 'Authors unavailable',
       received: 'Received', accepted: 'Accepted', published: 'Published', firstOpened: 'First opened', lastOpened: 'Last opened',
       visits: (n) => n === 1 ? 'Opened once' : `Opened ${n} times`, paperCount: (n) => n === 1 ? '1 paper' : `${n} papers`,
@@ -3194,6 +3308,8 @@
       campus: 'Location', scholars: 'Scholars in your history', official: 'Official website', siteMissing: 'Not available', country: 'Country',
       emails: 'Email', links: 'Links', sources: 'Profile sources',
       profileMatched: 'Author matched: ', profileUpdated: 'Author updated: ',
+      profileSaved: 'Profile saved: ', noLinkedPapers: 'No saved papers linked to this profile yet.',
+      forgetProfile: 'Remove saved profile', confirmForget: 'Remove this profile from this device? Saved papers and their author details will stay.',
       noProfile: 'No unique identifier. Only this byline is shown; names alone are not matched.',
       revised: 'Revised', availableOnline: 'Available online', versionOfRecord: 'Version of record',
       columns: ['Title', 'Authors', 'Received', 'Accepted', 'Published', 'DOI or URL', 'First opened', 'Last opened', 'Opens', 'Journal', 'Publisher', 'Open times', 'Revised', 'Available online', 'Version of record', 'First authors', 'Corresponding authors', 'Received to accepted (days)'],
@@ -3222,7 +3338,7 @@
       quickZotero: '按住 Shift 单击或按 Shift+Enter 打开匹配的 Zotero 条目。',
       orbitFresh: '刚刚首次记录了这篇论文。', orbitTrace: '阅读历史中已有这篇论文。',
       zoteroTest: '检测连接', zoteroChecked: '上次检测',
-      zoteroExport: '导出到 Zotero', zoteroExporting: '正在导出到 Zotero…', zoteroPreparing: '正在核对 Zotero 条目…',
+      zoteroExporting: '正在导出到 Zotero…', zoteroPreparing: '正在核对 Zotero 条目…',
       zoteroConfirm: (create, skip, invalid) => `将 ${create} 篇论文创建到 Zotero 个人库吗？${skip ? `\n\n会跳过 ${skip} 篇已按 DOI 或网址匹配的条目。` : ''}${invalid ? `\n将忽略 ${invalid} 篇没有 DOI 或安全网址的记录。` : ''}`,
       zoteroDone: (created, skipped, failed) => `Zotero 导出完成：新建 ${created} 篇，跳过 ${skipped} 篇${failed ? `，失败 ${failed} 篇` : ''}。`,
       zoteroNone: '没有带 DOI 或安全网址的已保存论文可导出。',
@@ -3243,14 +3359,15 @@
       order: '顺序', groupPapers: '组内论文数', groupPlaces: '按地点分组',
       groupLabels: { institution: '按单位', country: '按国家', region: '按州 / 省或地区', city: '按城市' },
       expandPlace: '展开', collapsePlace: '收起',
-      autoOpen: '自动展开', autoOpenHelp: '在论文页顶部展开，向下滚动时收起，回到顶部再展开。手动关闭后本页不再自动展开。悬停图标可临时查看。',
+      autoOpen: '自动展开', autoOpenHelp: '在论文和学者主页顶部展开，向下滚动时收起，回到顶部再展开。手动关闭后本页不再自动展开。悬停图标可临时查看。',
       moveIcon: '拖动或按方向键移动，按 Home 复位。',
       resize: '调整面板大小', resizeHint: '拖动或按方向键调整大小，双击或按 Home 复位。',
       maximize: '在新标签页打开论文库', library: '论文库', explore: '浏览', local: '保存在本机',
       panes: { papers: '全部论文', revisited: '多次打开', author: '学者', institution: '单位', location: '地点', journal: '期刊', publisher: '出版社', settings: '设置' },
       searchPapers: '搜索题名、作者、期刊或 DOI', searchIndex: '搜索当前列表', noMatch: '没有匹配的记录，试试其他关键词。',
       preferenceError: '设置保存失败。',
-      excel: '导出 Excel', csv: '导出 CSV', json: '导出 JSON', clear: '清空记录', delete: '删除论文', back: '全部论文',
+      export: '导出', clear: '清空记录', back: '全部论文',
+      selectPaper: '选择论文', selectAll: '全选', selectedCount: (n) => `已选 ${n} 篇`, deleteSelected: '删除所选',
       exporting: '正在导出…', exportFailed: '无法生成工作簿，请改用 JSON 导出。',
       excelLimit: '数据超出 Excel 容量限制，请导出 JSON 保留完整信息。',
       sheets: { papers: '论文', authors: '作者', units: '单位', visits: '访问记录', paperId: '论文编号',
@@ -3268,7 +3385,9 @@
       previous: '返回', website: '网站', noSaved: '此页已没有记录。',
       both: '一作兼通讯', noResults: '没有符合该署名角色的论文。',
       asc: '升序', desc: '降序', unknown: '未提供', more: '显示更多',
-      confirmClear: '确定清空全部论文和关联作者资料吗？此操作无法撤销。', confirmDelete: '确定从历史中删除这篇论文吗？',
+      confirmClear: '确定清空全部论文和关联作者资料吗？此操作无法撤销。',
+      confirmDelete: '确定从历史中删除这篇论文吗？此操作无法撤销。',
+      confirmSelected: (n) => `确定从历史中删除选中的 ${n} 篇论文吗？此操作无法撤销。`,
       empty: '还没有记录。打开论文页面后，论文会自动出现在这里。', untitled: '无标题论文', noAuthors: '作者未识别',
       received: '收稿', accepted: '接受', published: '发布', firstOpened: '首次打开', lastOpened: '最近打开',
       visits: (n) => `打开 ${n} 次`, paperCount: (n) => `${n} 篇论文`,
@@ -3281,6 +3400,8 @@
       campus: '所在地', scholars: '已记录学者', official: '官网', siteMissing: '暂无可靠网址', country: '国家',
       emails: '邮箱', links: '相关链接', sources: '资料来源',
       profileMatched: '已匹配作者：', profileUpdated: '已更新作者资料：',
+      profileSaved: '已记录学者：', noLinkedPapers: '暂未关联已记录的论文。',
+      forgetProfile: '移除已记录的学者主页', confirmForget: '确定从本机移除这位学者的主页记录吗？已保存的论文和署名资料会保留。',
       noProfile: '暂无唯一标识，仅显示本次署名，不按姓名合并。',
       revised: '修回', availableOnline: '在线发表', versionOfRecord: '正式版本',
       columns: ['标题', '作者', '收到稿件日期', '接受日期', '发布日期', 'DOI或网页链接', '首次打开', '最近打开', '打开次数', '期刊', '出版社', '打开时间记录', '修回日期', '在线发表日期', '正式版本日期', '第一作者', '通讯作者', '收稿到接受天数'],
@@ -4558,14 +4679,18 @@
     scheduleDav(1500);
   }
 
-  async function removePapers(key) {
+  async function removePapers(keys) {
     loadRecords();
-    const removed = records.filter((row) => key == null || row.key === key);
+    // Only an explicit history clear resets WebDAV and the local crest cache.
+    const clear = keys == null;
+    const targets = typeof keys === 'string' ? new Set([keys]) : keys;
+    const removed = [], kept = [];
+    for (const row of records) (clear || targets.has(row.key) ? removed : kept).push(row);
     if (!removed.length) return;
     const before = records;
-    records = key == null ? [] : records.filter((row) => row.key !== key);
-    try { await saveRecords({ removed, clear: key == null }); } catch (error) { records = before; throw error; }
-    if (key == null) {
+    records = kept;
+    try { await saveRecords({ removed, clear }); } catch (error) { records = before; throw error; }
+    if (clear) {
       crestRequests.clear();
       try { if (readCrests().length) GM_setValue(CREST_CACHE, []); } catch { /* History deletion succeeded. */ }
     }
@@ -4627,6 +4752,16 @@
     return { ...target, shown, searchKey: venueKey([shown, alternate, target.label, target.aliases, target.caption].join(' ')) };
   }
 
+  function scholarEntry(group) {
+    const { refs, profiles = [], lead: { author, row, index, profileKey } } = group;
+    const aliases = unique([...refs, ...profiles].flatMap((r) => [r.author.name, ...values(r.author.aliases)]));
+    const sites = unique(profiles.flatMap((p) => profileLinks(p.author).map((link) => link.label)));
+    const listed = unique(profiles.flatMap((p) => values(p.author.profileAffiliations)));
+    return { label: author.name, row, index, profileKey, caption: listed.join(' · ') || sites.join(' · '),
+      aliases: [...aliases, ...sites, ...listed, ...profiles.map((p) => p.key)].join(' '),
+      lastSeenAt: profiles.reduce((last, p) => p.lastSeenAt > last ? p.lastSeenAt : last, '') };
+  }
+
   // Always walk the actual bylines, not a profile's representative address.
   // Rows are visited in order: repeated authors, sites and aliases on one paper
   // add evidence to the caption, but never increment that member's count twice.
@@ -4656,10 +4791,8 @@
           const { section, members } = sections.get(key);
           const id = person || unitKey(unit);
           if (!members.has(id)) {
-            const lead = person?.lead;
-            const link = person ? { label: lead.author.name, row: lead.row, index: lead.index,
-              aliases: unique(person.refs.flatMap((r) => [r.author.name, ...values(r.author.aliases)])).join(' ') } : school;
-            members.set(id, { ...link, section, id, count: 0, lastSeenAt: '', notes: new Set(), terms: new Set() });
+            const link = person ? scholarEntry(person) : school;
+            members.set(id, { lastSeenAt: '', ...link, section, id, count: 0, notes: new Set(), terms: new Set() });
           }
           const member = members.get(id);
           if (member.lastRow !== row) { member.count++; member.lastRow = row; }
@@ -4673,9 +4806,17 @@
       });
     }
     const entries = [];
+    // Grouping is based on published affiliations. A profile alone supplies no
+    // byline evidence; keep it discoverable in the unspecified section at zero.
+    if (people) {
+      const section = sections.get('')?.section || { key: '', shown: messages[locale].unknown };
+      for (const group of people.groups) if (!group.refs.length) {
+        entries.push(catalogEntry(type, { ...scholarEntry(group), section, id: group, count: 0 }, locale));
+      }
+    }
     for (const { members } of sections.values()) {
       for (const { notes, terms, ...member } of members.values()) {
-        const caption = [...notes].join(' · ') || member.row?.title || '';
+        const caption = [...notes].join(' · ') || member.caption || member.row?.title || '';
         const aliases = [member.aliases, member.section.searchKey, member.section.shown, ...terms].join(' ');
         entries.push(catalogEntry(type, { ...member, caption, aliases }, locale));
       }
@@ -4715,12 +4856,12 @@
     };
     if (type === 'author') {
       for (const group of authorIndex(rows).groups) {
-        const { refs, lead: { author, row, index } } = group;
+        const { refs, lead: { author, row } } = group;
+        const entry = scholarEntry(group);
         const units = refs.length === 1 ? authorUnits(author) : profileUnits([...refs].sort((a,b) => a.row.key.localeCompare(b.row.key))).map((s) => s.unit);
-        const caption = unique(units.map((u) => displayName('institution', u.name, locale, affiliationTarget(u)))).join(' · ') || row.title;
-        const lastSeenAt = refs.reduce((last, r) => r.row.lastSeenAt > last ? r.row.lastSeenAt : last, '');
-        entries.set(refs, { label: author.name, row, index, caption, count: refs.length, lastSeenAt,
-          aliases: unique(refs.flatMap((ref) => [ref.author.name, ...values(ref.author.aliases)])).join(' ') });
+        const caption = unique(units.map((u) => displayName('institution', u.name, locale, affiliationTarget(u)))).join(' · ') || entry.caption || row?.title;
+        const lastSeenAt = refs.reduce((last, r) => r.row.lastSeenAt > last ? r.row.lastSeenAt : last, entry.lastSeenAt);
+        entries.set(refs, { ...entry, caption, count: refs.length, lastSeenAt });
       }
     } else {
       for (const row of rows) {
@@ -4791,6 +4932,10 @@
     search: 'M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM16 16l5 5',
     maximize: 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5M14 10l6-6M4 20l6-6',
     storage: 'M3 15h18v5H3zM3 15 6 5h12l3 10M7 17.5h.1',
+    export: 'M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5',
+    clear: 'M21 11a9 9 0 1 0-9 10M12 7v5l2 1M16 16l5 5m0-5-5 5',
+    selectAll: 'M7 3H3v4M11 3h2M17 3h4v4M21 11v2M21 17v4h-4M13 21h-2M7 21H3v-4M3 13v-2',
+    delete: 'M3 6h18M9 6V3h6v3M5.5 6l1.2 15h10.6l1.2-15M10 10v7m4-7v7',
   };
   const libraryIcon = (name) => `<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${libraryArt[name]}"/></svg>`;
 
@@ -4949,7 +5094,7 @@
           --toast: #e1eafa; --toast-text: #152236;
         }
         * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-        button, select { cursor: pointer; color: var(--control); background: var(--surface); border: 1px solid var(--border); border-radius: 7px; font-size: 13px; min-height: 32px; padding: 5px 10px; }
+        button, select, .export-menu > summary { cursor: pointer; color: var(--control); background: var(--surface); border: 1px solid var(--border); border-radius: 7px; font-size: 13px; min-height: 32px; padding: 5px 10px; }
         button:hover, select:hover { background: var(--hover); border-color: var(--link); }
         button:active { background: var(--pressed); }
         :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -4993,8 +5138,33 @@
         .setting small { display: block; flex-basis: 100%; font-size: 12px; line-height: 1.55; font-weight: 400; color: var(--muted); }
         .setting input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--link); margin: 6px 0; cursor: pointer; }
         .actions { border-top: 1px solid var(--line); }
-        [data-action="clear"] { margin-left: auto; border-color: transparent; color: var(--danger); }
-        [data-action="clear"]:hover { background: var(--danger-bg); }
+        .export-menu { position: relative; flex: none; }
+        .export-menu > summary { display: flex; align-items: center; gap: 7px; padding: 5px 9px; list-style: none; user-select: none; }
+        .export-menu > summary::-webkit-details-marker { display: none; }
+        .export-menu > summary::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: translateY(2px) rotate(-45deg); }
+        .export-menu[open] > summary::after { transform: translateY(-2px) rotate(135deg); }
+        .export-menu[open] > summary { color: var(--active); background: var(--hover); border-color: var(--link); }
+        @media (hover: hover) and (pointer: fine) { .export-menu > summary:hover { background: var(--hover); border-color: var(--link); } }
+        .export-menu > summary:active { background: var(--pressed); }
+        .export-menu:not([open]) .export-options { display: none; }
+        .export-options { position: absolute; z-index: 3; bottom: calc(100% + 6px); left: 0; min-width: 116px; width: max-content; max-height: max(52px, 100vh - 160px); overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 6px 20px #112c5126; }
+        .export-options button { display: block; width: 100%; text-align: start; padding: 6px 10px; border: 0; border-radius: 6px; }
+        .export-options button:focus-visible { outline-offset: -2px; background: var(--hover); }
+        .export-options button:disabled { color: var(--muted); cursor: wait; }
+        .export-options hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+        .export-progress { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+        .export-progress:empty, .selection-count:empty { display: none; }
+        .selection-tools { display: flex; align-items: center; margin-left: auto; gap: 8px; font-size: 13px; }
+        .selection-count { margin-right: 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
+        .select-all, .paper-select, .action-icon { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 7px; cursor: pointer; user-select: none; }
+        .select-all > * { grid-area: 1 / 1; }
+        .select-all svg { width: 24px; height: 24px; pointer-events: none; }
+        .select-all input, .paper-check { margin: 0; accent-color: var(--link); cursor: inherit; }
+        .select-all input { width: 13px; height: 13px; outline-offset: 6px; }
+        .action-icon { border-color: transparent; }
+        [data-action="delete"] { color: var(--danger); }
+        .action-icon:enabled:hover { color: var(--danger); background: var(--danger-bg); }
+        .action-icon:disabled, .select-all:has(:disabled) { color: var(--muted); opacity: .55; background: transparent; cursor: default; }
         .list { overflow: auto; overflow-anchor: none; padding: 0 18px; scrollbar-color: var(--scroll) transparent; }
         .record { padding: 15px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
         .record:last-child { border-bottom: 0; }
@@ -5063,8 +5233,9 @@
         .author-button .role { margin-inline-start: 2px; vertical-align: super; font-size: 12px; line-height: 0; color: var(--first); font-weight: 700; }
         .author-button .role.corresponding { color: var(--corresponding); }
         .venue-button { font-weight: 550; color: var(--strong-link); vertical-align: baseline; }
-        .delete-button { flex: none; display: grid; place-items: center; width: 32px; padding: 0; border-color: transparent; color: var(--muted); }
-        .delete-button:hover { color: var(--danger); background: var(--danger-bg); }
+        .paper-select { flex: none; margin-block: -4px; }
+        .paper-check { width: 17px; height: 17px; }
+        .paper-select:hover, .select-all:has(:enabled):hover { background: var(--hover); }
         .venue { color: var(--muted); font-weight: 550; font-size: 13px; }
         .author-summary, .venue-summary { padding: 16px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
         .venue-summary h2 { margin: 2px 0; }
@@ -5090,6 +5261,7 @@
         .author-summary a, .venue-summary a { color: var(--link); text-underline-offset: 3px; }
         .profile-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin-bottom: 8px; }
         .profile-heading h2 { margin: 0; max-width: 100%; }
+        .forget-profile { margin-left: auto; color: var(--muted); }
         .platforms { display: flex; flex-wrap: wrap; gap: 2px; }
         .platform { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 5px; }
         .platform:hover, .platform:focus-visible { background: var(--hover); }
@@ -5178,10 +5350,9 @@
         @container panel (max-width: 480px) {
           .header, .actions, .browse-controls, .settings-page { padding-inline: 12px; gap: 6px; }
           :host(:not([data-library])) .header { flex-wrap: nowrap; }
-          .actions button, select { padding-inline: 5px; }
-          .actions button { font-size: 12px; }
-          .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-          .actions [data-action="clear"] { margin-left: 0; }
+          select { padding-inline: 5px; }
+          .selection-tools { gap: 6px; font-size: 12px; }
+          .export-progress:not(:empty) { flex-basis: 100%; order: 1; }
           .record.current-paper { padding: 12px; }
           .list { padding-inline: 12px; }
         }
@@ -5366,11 +5537,23 @@
         </div>
         <div class="list"></div>
         <div class="actions">
-          <button type="button" data-action="excel" data-label="excel"></button>
-          <button data-action="csv" data-label="csv"></button>
-          <button data-action="json" data-label="json"></button>
-          <button type="button" data-action="zotero" data-label="zoteroExport"></button>
-          <button data-action="clear" data-label="clear"></button>
+          <details class="export-menu">
+            <summary id="export-toggle">${libraryIcon('export')}</summary>
+            <div class="export-options" role="group" aria-labelledby="export-toggle">
+              <button type="button" data-action="excel">Excel</button>
+              <button type="button" data-action="csv">CSV</button>
+              <button type="button" data-action="json">JSON</button>
+              <hr>
+              <button type="button" data-action="zotero">Zotero</button>
+            </div>
+          </details>
+          <button type="button" class="action-icon" data-action="clear">${libraryIcon('clear')}</button>
+          <span class="export-progress" role="status"></span>
+          <div class="selection-tools">
+            <span class="selection-count" role="status"></span>
+            <label class="select-all">${libraryIcon('selectAll')}<input type="checkbox"></label>
+            <button type="button" class="action-icon" data-action="delete" disabled>${libraryIcon('delete')}</button>
+          </div>
         </div>
       </section>
       <div class="toast hidden" role="status"></div>
@@ -5482,6 +5665,16 @@
     const group = shadow.querySelector('.group');
     const close = shadow.querySelector('.close');
     const authorBack = shadow.querySelector('.author-back');
+    const exportMenu = shadow.querySelector('.export-menu');
+    const exportToggle = exportMenu.querySelector('summary');
+    const exportProgress = shadow.querySelector('.export-progress');
+    const actions = shadow.querySelector('.actions');
+    const selectAll = actions.querySelector('.select-all input');
+    const selectionCount = actions.querySelector('.selection-count');
+    const deleteButton = actions.querySelector('[data-action="delete"]');
+    const clearButton = actions.querySelector('[data-action="clear"]');
+    const resultKeys = new Set(), selectedKeys = new Set();
+    let removing = false;
     const settingsButton = shadow.querySelector('.settings-button');
     const settingsBack = shadow.querySelector('.settings-back');
     const themeChoice = shadow.querySelector('#preference-theme');
@@ -5594,7 +5787,7 @@
       return button;
     };
     const focusKey = ({ dataset }) => JSON.stringify([dataset.original, dataset.kind, dataset.country, dataset.admin,
-      dataset.paperKey, dataset.authorIndex, dataset.section, dataset.branch]);
+      dataset.paperKey, dataset.profileKey, dataset.authorIndex, dataset.section, dataset.branch]);
     function summaryButton(selector, key) {
       return Array.from(list.querySelectorAll(selector)).find((button) => !button.closest('.record') && focusKey(button) === key);
     }
@@ -5792,6 +5985,24 @@
       button.setAttribute('aria-label', `${author.name} · ${button.title}`);
     }
 
+    function syncSelection() {
+      const count = selectedKeys.size;
+      selectAll.checked = count > 0 && count === resultKeys.size;
+      selectAll.indeterminate = count > 0 && !selectAll.checked;
+      selectAll.disabled = removing || !resultKeys.size;
+      selectionCount.textContent = count ? text.selectedCount(count) : '';
+      deleteButton.disabled = removing || !count;
+      const hideClear = Boolean(count || detail || pane !== 'papers' || search?.value || roleFilter.value !== 'all');
+      clearButton.classList.toggle('hidden', hideClear);
+      clearButton.disabled = removing || hideClear || !resultKeys.size;
+      // A checked property isn't part of isEqualNode. Update every mounted copy
+      // in place, including rows retained across a history refresh.
+      for (const check of list.querySelectorAll('.paper-check')) {
+        check.checked = selectedKeys.has(check.closest('.record').dataset.key);
+        check.disabled = selectAll.disabled;
+      }
+    }
+
     const renderRecord = (row) => {
       const item = el('article', 'record');
       item.dataset.key = row.key;
@@ -5806,12 +6017,14 @@
       const line = el('div', 'title-line');
       const title = external(paperHref(row), row.title || text.untitled);
       title.className = 'title';
-      const remove = el('button', 'delete-button');
-      remove.dataset.deleteKey = row.key;
-      remove.title = text.delete;
-      remove.setAttribute('aria-label', `${text.delete}: ${row.title || text.untitled}`);
-      remove.innerHTML = '<svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M7 5V3h6v2M5 5l1 12h8l1-12M8.5 8v6m3-6v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-      line.append(title, remove);
+      const select = el('label', 'paper-select');
+      const check = el('input', 'paper-check');
+      check.type = 'checkbox';
+      check.checked = selectedKeys.has(row.key);
+      check.disabled = removing || !resultKeys.size;
+      check.setAttribute('aria-label', `${text.selectPaper}: ${title.textContent}`);
+      select.append(check);
+      line.append(title, select);
       const byline = el('div', 'author-row');
       const authors = displayAuthors(row);
       const sharedFirst = authors.some((author, i) => i > 0 && hasRole(author, i, 'first'));
@@ -5854,6 +6067,14 @@
         icons.append(link);
       }
       if (icons.childElementCount) heading.append(icons);
+      if (group.profiles?.length) {
+        const forget = el('button', 'action-icon forget-profile');
+        forget.dataset.removeProfile = detail.profileKey || group.profiles[0].key;
+        forget.title = text.forgetProfile;
+        forget.setAttribute('aria-label', `${text.forgetProfile}: ${info.name}`);
+        forget.innerHTML = libraryIcon('delete');
+        heading.append(forget);
+      }
       summary.append(heading);
       const field = (label, entries) => {
         if (!entries.length) return;
@@ -5914,8 +6135,9 @@
       if (target.dataset.branch) return '.place-toggle';
       if (target.dataset.venue) return `[data-venue="${target.dataset.venue}"]`;
       if (target.matches('.timeline-toggle')) return '.timeline-toggle';
+      if (target.dataset.profileKey) return '[data-profile-key]';
       if (target.dataset.authorIndex != null) return `[data-author-index="${target.dataset.authorIndex}"]`;
-      return target.matches('.delete-button') ? '.delete-button' : target.matches('summary') ? 'summary' : '.title';
+      return target.matches('.paper-check') ? '.paper-check' : target.matches('summary') ? 'summary' : '.title';
     };
 
     // Reconcile only the changed rows. Each coauthor group can show the same paper.
@@ -5959,7 +6181,7 @@
         next.get(focused.dataset.viewId)?.querySelector(controlSelector(focus))?.focus({ preventScroll: true });
       } else if (preserve && focus?.matches('a') && !focus.isConnected) {
         Array.from(list.querySelectorAll('a')).find((a) => a.href === focus.href)?.focus({ preventScroll: true });
-      } else if (preserve && (focus?.dataset.venue || focus?.dataset.paperKey || focus?.dataset.branch) && !focus.isConnected) {
+      } else if (preserve && (focus?.dataset.venue || focus?.dataset.paperKey || focus?.dataset.profileKey || focus?.dataset.branch) && !focus.isConnected) {
         summaryButton(controlSelector(focus), focusKey(focus))?.focus({ preventScroll: true });
       }
       panel.scrollTop = preserve ? panelScroll : 0;
@@ -6024,6 +6246,10 @@
       panel.insertBefore(indexTools, list);
       search.addEventListener('input', () => {
         clearTimeout(searchTimer);
+        // Don't allow actions against the previous results during the debounce.
+        selectedKeys.clear();
+        resultKeys.clear();
+        syncSelection();
         if (!detail && pane === 'location') searchChoices.clear();
         searchTimer = setTimeout(resetList, 100);
       });
@@ -6046,6 +6272,7 @@
       clearTimeout(searchTimer);
       if (kind === 'settings') return openSettings();
       if (settingsState) leaveSettings(false);
+      selectedKeys.clear();
       pane = kind;
       detail = null;
       trail.length = 0;
@@ -6174,14 +6401,20 @@
       const order = indexOrder.value;
       const byOrder = (a, b) => (order === 'byPapers' ? b.count - a.count : order === 'byVisit' ? compare(b.lastSeenAt, a.lastSeenAt) : 0) || compare(a.shown, b.shown);
       authorBack.classList.add('hidden');
-      shadow.querySelector('.actions').classList.add('hidden');
+      actions.classList.add('hidden');
+      resultKeys.clear();
+      selectedKeys.clear();
+      syncSelection();
       const catalogRow = (entry) => {
         const line = el('div', 'catalog-row');
         let link;
         if (pane === 'author') {
           link = el('button', 'author-button', entry.label);
-          link.dataset.authorIndex = String(entry.index);
-          link.dataset.paperKey = entry.row.key;
+          if (entry.profileKey) link.dataset.profileKey = entry.profileKey;
+          else {
+            link.dataset.authorIndex = String(entry.index);
+            link.dataset.paperKey = entry.row.key;
+          }
         } else link = venueButton(pane, entry.label, entry);
         if (entry.section) {
           line.dataset.grouped = '';
@@ -6274,17 +6507,20 @@
       if (settingsState) return;
       resetSchools();
       const terms = search ? venueKey(search.value).split(/\s+/).filter(Boolean) : [];
+      if (detail?.type === 'author' || (libraryMode && pane === 'author')) {
+        try { loadProfiles(); } catch { widget.showToast(text.storageError); }
+      }
       if (libraryMode && libraryChrome()) return renderCatalog(preserve, terms);
       const nodes = [];
       let rows = records;
       const authorView = detail?.type === 'author';
-      let empty = false;
+      let empty = false, profileOnly = false;
       if (authorView) {
         const index = authorIndex(rows);
         const { key, author, position } = detail;
         const slots = index.byPaper.get(key) || [];
-        let slot = slots[position];
-        if (!slot || nameKey(slot.author.name) !== nameKey(author.name) || identityConflict([author, slot.author])) {
+        let slot = detail.profileKey ? index.byProfile.get(detail.profileKey) : slots[position];
+        if (!detail.profileKey && (!slot || nameKey(slot.author.name) !== nameKey(author.name) || identityConflict([author, slot.author]))) {
           // Re-resolve a moved byline or a deleted source without matching names across papers.
           const matches = new Set(identityKeys(author).flatMap((id) => index.buckets.get(id) || []).map((r) => r.group));
           const [match] = matches;
@@ -6297,7 +6533,9 @@
         }
         if (!slot) return goBack();
         const refs = slot.group.refs;
-        detail = { type: 'author', key: slot.row.key, position: slot.index, author: slot.author, expandedUnits: detail.expandedUnits || new Set() };
+        profileOnly = !refs.length;
+        detail = { type: 'author', key: slot.profileKey || slot.row.key, profileKey: slot.profileKey,
+          position: slot.index, author: slot.author, expandedUnits: detail.expandedUnits || new Set() };
         nodes.push(renderProfile(slot.group));
         rows = refs.filter((ref) => hasRole(ref.author, ref.index, roleFilter.value)).map((ref) => ref.row);
       } else if (detail) {
@@ -6314,15 +6552,22 @@
       });
       authorBack.classList.toggle('hidden', !detail);
       authorBack.textContent = libraryMode || trail.length > 1 ? text.previous : text.back;
-      shadow.querySelector('.actions').classList.toggle('hidden', Boolean(detail));
+      actions.classList.toggle('hidden', profileOnly);
+      shadow.querySelector('.browse-controls').classList.toggle('hidden', profileOnly);
+      exportMenu.classList.toggle('hidden', Boolean(detail));
       group.parentElement.classList.toggle('hidden', Boolean(detail));
       const mode = detail ? 'none' : group.value;
       const sections = historySections(rows, trackedRecord?.key, sort.value, direction.value, mode, authorView ? 'all' : roleFilter.value);
-      const count = mode === 'none' ? sections.reduce((sum, section) => sum + section.rows.length, 0) :
-        new Set(sections.flatMap((section) => section.rows)).size;
+      // Selection covers the entire filtered result, not just one rendered page.
+      resultKeys.clear();
+      for (const section of sections) for (const row of section.rows) resultKeys.add(row.key);
+      for (const key of selectedKeys) if (!resultKeys.has(key)) selectedKeys.delete(key);
+      syncSelection();
+      const count = resultKeys.size;
       if (libraryMode) libraryHeading(count);
-      else shadow.querySelector('#heading').textContent = detail ? text.paperCount(count) : `${text.heading} (${count})`;
-      if (!count) nodes.push(el('div', 'empty', terms.length ? text.noMatch : empty ? text.noSaved : !records.length ? text.empty :
+      else shadow.querySelector('#heading').textContent = profileOnly ? text.panes.author :
+        detail ? text.paperCount(count) : `${text.heading} (${count})`;
+      if (!count) nodes.push(el('div', 'empty', profileOnly ? text.noLinkedPapers : terms.length ? text.noMatch : empty ? text.noSaved : !records.length ? text.empty :
         roleFilter.value === 'all' ? text.noEntries : text.noResults));
       if (initial && count && !list.firstChild && mode === 'none' && sections.length === 1 && window.requestAnimationFrame) {
         return firstPage(sections[0].rows);
@@ -6348,11 +6593,11 @@
     const resetList = () => { limit = 80; render(false); };
 
     // Save controls and positions, not the old DOM or a stale copy of the papers.
-    const openDetail = (next, target) => {
+    const openDetail = (next, target, focus = true) => {
       if (detail?.type === next.type && (next.type === 'author' ? detail.key === next.key && detail.position === next.position :
           detail.kind === next.kind && detail.country === next.country && detail.admin === next.admin && venueKey(detail.label) === venueKey(next.label))) {
         list.scrollTop = 0;
-        authorBack.focus({ preventScroll: true });
+        if (focus) authorBack.focus({ preventScroll: true });
         return;
       }
       const item = target.closest('.record');
@@ -6363,12 +6608,14 @@
         expanded: new Set(Array.from(list.querySelectorAll('.record details.visit-log[open]'), (log) => log.closest('.record').dataset.viewId)) });
       clearTimeout(searchTimer);
       if (search) search.value = '';
+      selectedKeys.clear();
       detail = next;
       roleFilter.value = 'all';
       resetList();
-      authorBack.focus({ preventScroll: true });
+      if (focus) authorBack.focus({ preventScroll: true });
     };
     function restoreControls(state) {
+      selectedKeys.clear();
       detail = state.detail;
       pane = state.pane;
       if (search) search.value = state.query;
@@ -6399,6 +6646,7 @@
 
     function openSettings() {
       if (settingsState) return;
+      exportMenu.open = false;
       clearTemporaryState();
       resetSchools();
       settingsState = { scroll: list.scrollTop, panelScroll: panel.scrollTop };
@@ -6428,6 +6676,7 @@
     // Scrolling and hovering change visibility only. Keep the user's detail,
     // filters and scroll position; never re-track a paper or move page focus.
     function setPanelVisible(open) {
+      if (!open) exportMenu.open = false;
       panel.classList.toggle('hidden', !open);
       button.setAttribute('aria-expanded', String(open));
       if (open) updateLayout?.();
@@ -6445,19 +6694,35 @@
     }
     const updateLayout = libraryMode ? null : setupPanelLayout(panel, button, dismissPreview);
     const awayFromTop = () => window.scrollY > 4;
-    const readingPaper = () => routeActive && trackedRecord && currentPaper && !settingsState && !document.hidden && !document.prerendering;
+    const readingPage = () => routeActive && (matchedProfile || (trackedRecord && currentPaper)) &&
+      !settingsState && !document.hidden && !document.prerendering;
+    function openProfile(key, target, focus) {
+      const slot = authorIndex(records).byProfile.get(key);
+      if (!slot) return false;
+      openDetail({ type: 'author', key, profileKey: key, author: slot.author }, target, focus);
+      return true;
+    }
+    function showCurrentProfile(focus = false) {
+      if (!matchedProfile || detail || settingsState) return false;
+      if (matchedProfile.profileKey) return openProfile(matchedProfile.profileKey, button, focus);
+      const ref = profileMatches(matchedProfile)[0];
+      if (!ref) return false;
+      openDetail({ type: 'author', key: ref.row.key, position: ref.index, author: ref.author }, button, focus);
+      return true;
+    }
+    function resumeReading() {
+      setPanelVisible(true);
+      if (list.firstChild || !showCurrentProfile()) render();
+    }
     function followPageScroll() {
-      if (!autoChoice.checked || offeredToken !== navigationToken || !readingPaper()) return;
+      if (!autoChoice.checked || offeredToken !== navigationToken || !readingPage()) return;
       // Ignore fractional scroll offsets and bounce at the top of the document.
       if (awayFromTop() && !hoverPreview && !panel.classList.contains('hidden')) {
         scrollAway = true;
         setPanelVisible(false);
       } else if (window.scrollY <= 1 && scrollAway) {
         clearTemporaryState();
-        if (panel.classList.contains('hidden')) {
-          setPanelVisible(true);
-          render();
-        }
+        if (panel.classList.contains('hidden')) resumeReading();
       }
     }
 
@@ -6473,17 +6738,14 @@
       setPanelVisible(open);
       if (open) {
         if (!automatic) refreshVisiblePage();
-        const ref = matchedProfile && profileMatches(matchedProfile)[0];
-        if (ref && !detail) {
-          openDetail({ type: 'author', key: ref.row.key, position: ref.index, author: ref.author }, button);
-          return;
-        }
+        if ((!resume || !list.firstChild) && showCurrentProfile(!automatic)) return;
         if (resume) render();
         else resetList();
         if (!libraryMode && !automatic) close.focus({ preventScroll: true });
       } else {
         if (trail.length) restoreControls(trail[0]);
         timelineChoices.clear();
+        selectedKeys.clear();
         trail.length = 0;
         list.replaceChildren();
         if (!automatic) button.focus({ preventScroll: true });
@@ -6602,6 +6864,12 @@
       for (const label of shadow.querySelectorAll('.browse-controls label')) label.title = label.querySelector('[data-label]').textContent;
       button.setAttribute('aria-label', text.open);
       close.title = text.close;
+      for (const [control, label] of [[exportToggle, text.export], [clearButton, text.clear],
+        [selectAll, text.selectAll], [deleteButton, text.deleteSelected]]) {
+        control.title = label;
+        control.setAttribute('aria-label', label);
+      }
+      selectAll.parentElement.title = text.selectAll;
       maximize.title = text.maximize;
       maximize.setAttribute('aria-label', text.maximize);
       settingsButton.title = text.settings;
@@ -6629,7 +6897,7 @@
     });
     direction.addEventListener('change', resetList);
     group.addEventListener('change', resetList);
-    roleFilter.addEventListener('change', resetList);
+    roleFilter.addEventListener('change', () => { selectedKeys.clear(); resetList(); });
     authorBack.addEventListener('click', goBack);
     settingsButton.addEventListener('click', openSettings);
     settingsBack.addEventListener('click', () => leaveSettings());
@@ -6652,7 +6920,20 @@
       shadow.querySelector('#zotero-setting').scrollIntoView({ block: 'nearest' });
       (zoteroRefresh.disabled ? zoteroChoice : zoteroRefresh).focus({ preventScroll: true });
     });
-    list.addEventListener('click', async (event) => {
+    selectAll.addEventListener('change', () => {
+      selectedKeys.clear();
+      if (selectAll.checked) for (const key of resultKeys) selectedKeys.add(key);
+      syncSelection();
+    });
+    list.addEventListener('change', (event) => {
+      const check = event.target;
+      if (!check.matches('.paper-check')) return;
+      const key = check.closest('.record').dataset.key;
+      if (check.checked) selectedKeys.add(key);
+      else selectedKeys.delete(key);
+      syncSelection();
+    });
+    list.addEventListener('click', (event) => {
       const toggle = event.target.closest('.timeline-toggle');
       if (toggle) {
         const key = toggle.closest('.record').dataset.key;
@@ -6671,6 +6952,10 @@
       const venue = event.target.closest('[data-venue]');
       if (venue) return openDetail({ type: venue.dataset.venue, label: venue.dataset.original, kind: venue.dataset.kind,
         country: venue.dataset.country, admin: venue.dataset.admin }, venue);
+      const forget = event.target.closest('[data-remove-profile]');
+      if (forget) return forgetProfile(forget);
+      const profile = event.target.closest('[data-profile-key]');
+      if (profile) return openProfile(profile.dataset.profileKey, profile, true);
       const author = event.target.closest('[data-author-index]');
       if (author) {
         const position = Number(author.dataset.authorIndex);
@@ -6678,18 +6963,6 @@
         const row = records.find((r) => r.key === key);
         const person = row && displayAuthors(row)[position];
         if (person) openDetail({ type: 'author', key, position, author: person }, author);
-        return;
-      }
-      const item = event.target.closest('.record');
-      if (!item) return;
-      const key = item.dataset.key;
-      if (event.target.closest('[data-delete-key]')) {
-        if (!confirm(`${text.confirmDelete}\n\n${item.querySelector('.title').textContent}${davConnection() ? '\n\n' + text.davDelete : ''}`)) return;
-        try {
-          await removePapers(key);
-          render();
-        } catch { widget.showToast(text.storageError); }
-        return;
       }
     });
     if (!libraryMode) {
@@ -6706,12 +6979,11 @@
       button.addEventListener('pointerenter', (event) => {
         if (event.pointerType !== 'mouse' || event.buttons || event.shiftKey) return;
         clearTimeout(hoverTimer);
-        if (!readingPaper() || !panel.classList.contains('hidden')) return;
+        if (!readingPage() || !panel.classList.contains('hidden')) return;
         hoverTimer = setTimeout(() => {
-          if (!readingPaper() || !panel.classList.contains('hidden')) return;
+          if (!readingPage() || !panel.classList.contains('hidden')) return;
           hoverPreview = true;
-          setPanelVisible(true);
-          render();
+          resumeReading();
         }, 125);
       });
       button.addEventListener('pointerdown', () => clearTimeout(hoverTimer));
@@ -6736,35 +7008,71 @@
       if (!event.repeat) zoteroIndicator.click();
     });
     close.addEventListener('click', () => showPanel(false));
+    function closeExport() {
+      exportMenu.open = false;
+      exportToggle.focus({ preventScroll: true });
+    }
+    // The document sees only the host for clicks inside the closed shadow root.
+    function dismissExport(event) {
+      if (exportMenu.open && event.target !== host && !exportMenu.contains(event.target)) exportMenu.open = false;
+    }
+    shadow.addEventListener('click', dismissExport, true);
+    document.addEventListener('click', dismissExport, true);
+    exportMenu.addEventListener('focusout', (event) => {
+      if (event.relatedTarget && !exportMenu.contains(event.relatedTarget)) exportMenu.open = false;
+    });
+    exportMenu.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      event.stopPropagation();
+      exportMenu.open = true;
+      const options = [...exportMenu.querySelectorAll('button:enabled')];
+      const index = options.indexOf(event.target);
+      const next = event.key === 'ArrowDown' ? index + 1 : (index <= 0 ? options.length : index) - 1;
+      options[next % options.length]?.focus();
+    });
+    exportMenu.addEventListener('click', (event) => {
+      if (event.target.closest('button')) closeExport();
+    }, true);
     panel.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
       event.stopPropagation();
+      if (exportMenu.open) return closeExport();
       if (settingsState) leaveSettings();
+      else if (selectedKeys.size && !removing) {
+        event.preventDefault();
+        selectedKeys.clear();
+        syncSelection();
+        if (event.target === deleteButton) selectAll.focus({ preventScroll: true });
+      }
       else if (libraryMode && search.value) { search.value = ''; clearTimeout(searchTimer); resetList(); }
       else if (libraryMode && trail.length) goBack();
       else if (!libraryMode) showPanel(false);
     });
     const excel = shadow.querySelector('[data-action="excel"]');
     const zoteroExportButton = shadow.querySelector('[data-action="zotero"]');
+    function showExportProgress(control, message = '') {
+      control.disabled = Boolean(message);
+      control.title = message;
+      exportProgress.textContent = [excel.title, zoteroExportButton.title].filter(Boolean).join(' · ');
+    }
     excel.addEventListener('click', async () => {
-      excel.disabled = true;
-      excel.textContent = text.exporting;
+      showExportProgress(excel, text.exporting);
       try { await exportExcel(); }
       catch (error) { widget.showToast(error instanceof RangeError ? text.excelLimit : text.exportFailed); }
-      finally { excel.disabled = false; excel.textContent = text.excel; }
+      finally { showExportProgress(excel); }
     });
     zoteroExportButton.addEventListener('click', async () => {
       if (zoteroExportButton.disabled) return;
-      zoteroExportButton.disabled = true;
-      zoteroExportButton.textContent = text.zoteroPreparing;
+      showExportProgress(zoteroExportButton, text.zoteroPreparing);
       try {
         const plan = await prepareZoteroExport(records);
         if (!plan.eligible.length) { widget.showToast(text.zoteroNone); return; }
         if (!plan.items.length) { widget.showToast(text.zoteroDone(0, plan.skipped, 0)); return; }
         if (!confirm(text.zoteroConfirm(plan.items.length, plan.skipped, plan.invalid))) return;
-        zoteroExportButton.textContent = text.zoteroExporting;
+        showExportProgress(zoteroExportButton, text.zoteroExporting);
         const result = await writeZoteroExport(plan.items, (done, total) => {
-          zoteroExportButton.textContent = `${text.zoteroExporting} ${done}/${total}`;
+          showExportProgress(zoteroExportButton, `${text.zoteroExporting} ${done}/${total}`);
         });
         widget.showToast(text.zoteroDone(result.created, plan.skipped, result.failed));
       } catch (error) {
@@ -6772,18 +7080,55 @@
           unavailable: text.zoteroUnavailable, locked: text.zoteroWriteFailed, tooLarge: text.zoteroWriteFailed,
           incomplete: text.zoteroWriteFailed }[error.message] || text.zoteroWriteFailed;
         widget.showToast(message);
-      } finally {
-        zoteroExportButton.disabled = false;
-        zoteroExportButton.textContent = text.zoteroExport;
-      }
+      } finally { showExportProgress(zoteroExportButton); }
     });
     shadow.querySelector('[data-action="csv"]').addEventListener('click', exportCsv);
     shadow.querySelector('[data-action="json"]').addEventListener('click', exportJson);
-    shadow.querySelector('[data-action="clear"]').addEventListener('click', async () => {
-      if (!confirm(text.confirmClear + (davConnection() ? '\n\n' + text.davDelete : ''))) return;
-      try { await removePapers(null); resetList(); }
-      catch { widget.showToast(text.storageError); }
-    });
+    async function forgetProfile(control) {
+      const key = control.dataset.removeProfile;
+      const entry = savedProfiles.find((p) => p.key === key);
+      if (!entry || !confirm(`${text.confirmForget}\n\n${entry.author.name}`)) return;
+      try {
+        loadProfiles(true);
+        await saveProfiles(savedProfiles.filter((p) => p.key !== key));
+        if (detail?.profileKey === key) goBack();
+        else render();
+      } catch { widget.showToast(text.storageError); }
+    }
+
+    async function deletePapers(clear) {
+      if (removing) return;
+      const control = clear ? clearButton : deleteButton;
+      try {
+        loadRecords(); // A remote change may have removed a checked paper or changed its filter match.
+        if (control.disabled) return;
+        const keys = new Set(selectedKeys);
+        let message = text.confirmClear;
+        if (!clear) {
+          const paper = keys.size === 1 && records.find((row) => keys.has(row.key));
+          message = paper ? `${text.confirmDelete}\n\n${paper.title || text.untitled}` : text.confirmSelected(keys.size);
+        }
+        if (!confirm(message + (davConnection() ? '\n\n' + text.davDelete : ''))) return;
+        removing = true;
+        syncSelection();
+        await removePapers(clear ? null : keys);
+        selectedKeys.clear();
+        if (clear) resetList();
+        else render();
+      } catch { widget.showToast(text.storageError); }
+      finally {
+        if (removing) {
+          removing = false;
+          syncSelection();
+          if ((!shadow.activeElement || shadow.activeElement === control) && !settingsState && !panel.classList.contains('hidden')) {
+            const fallback = selectAll.disabled ? sort : selectAll;
+            (control.disabled ? fallback : control).focus({ preventScroll: true });
+          }
+        }
+      }
+    }
+    deleteButton.addEventListener('click', () => deletePapers(false));
+    clearButton.addEventListener('click', () => deletePapers(true));
 
     widget = {
       syncDavUI,
@@ -6795,8 +7140,7 @@
       },
       syncZotero,
       autoOpen() {
-        if (libraryMode || !routeActive || !trackedRecord || !currentPaper || document.hidden || document.prerendering ||
-            offeredToken === navigationToken) return;
+        if (libraryMode || !readingPage() || offeredToken === navigationToken) return;
         offeredToken = navigationToken;
         if (!autoChoice.checked || settingsState) return;
         // Detection may finish after the reader has already scrolled or followed a deep link.
@@ -6807,7 +7151,7 @@
       },
       setAvailable(visible) {
         clearTimeout(hoverTimer);
-        if (scrollAway || hoverPreview || (!visible && !panel.classList.contains('hidden'))) showPanel(false, true);
+        if (scrollAway || hoverPreview || (detail?.profileKey && !matchedProfile) || (!visible && !panel.classList.contains('hidden'))) showPanel(false, true);
         host.style.display = visible ? '' : 'none';
         timelineChoices.clear();
       },
@@ -6819,15 +7163,13 @@
         render(false, true);
       },
       selectProfile() {
-        if (settingsState || detail || panel.classList.contains('hidden') || !matchedProfile) return;
-        const ref = profileMatches(matchedProfile)[0];
-        if (ref) openDetail({ type: 'author', key: ref.row.key, position: ref.index, author: ref.author }, button);
+        if (!panel.classList.contains('hidden')) showCurrentProfile();
       },
       refreshIfOpen() {
         // The launcher remains visible even when the panel or Zotero lookup is off.
         if (!libraryMode) syncZotero();
         if (panel.classList.contains('hidden')) return;
-        if (!records.length && trail.length) {
+        if (!records.length && trail.length && !detail?.profileKey) {
           restoreControls(trail[0]);
           trail.length = 0;
         }
@@ -7017,16 +7359,23 @@
     if (site) {
       const profile = personProfileFromPage(site);
       if (profile) {
-        const changed = await syncAuthorProfile(profile, token);
+        const snapshot = JSON.stringify(profile);
+        if (matchedProfile && profileSnapshot === snapshot) return;
+        let changed;
+        try { changed = await syncAuthorProfile(profile, token); }
+        catch { if (token === navigationToken) widget?.showToast(text.storageError); return; }
         if (token !== navigationToken) return;
+        profileSnapshot = snapshot;
         if (changed) widget?.refreshIfOpen();
         if (matchedProfile) {
           const notice = `${token}:${changed ? 'updated' : 'matched'}`;
           if (!profileNotice || (changed && profileNotice !== notice)) {
-            widget?.showToast((changed ? text.profileUpdated : text.profileMatched) + profile.name);
+            const label = matchedProfile.profileKey && !profileNotice ? text.profileSaved : changed ? text.profileUpdated : text.profileMatched;
+            widget?.showToast(label + profile.name);
             if (!profileNotice) widget?.selectProfile?.();
             profileNotice = notice;
           }
+          widget?.autoOpen?.();
         }
       }
       if (profile || site !== 'campus') return;
@@ -7075,6 +7424,7 @@
     pageDirty = true;
     matchedProfile = null;
     profileNotice = '';
+    profileSnapshot = '';
     navigationToken += 1;
     stopEmail();
     attemptedEmails.clear();

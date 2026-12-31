@@ -7,21 +7,27 @@ const { readFileSync } = require('node:fs');
 const source = readFileSync('paperTrail.user.js', 'utf8');
 const library = 'https://github.com/robots.txt#paper-trail-library';
 const types = [{itemType: 'journalArticle'}];
+const storage = source.match(/const STORAGE_KEY = '([^']+)'/)[1];
+const profilesKey = source.match(/const PROFILES_KEY = '([^']+)'/)[1];
 
-function page(t, url, locale, scope = 'personal', rows = [], articleY) {
+function page(t, url, locale, scope = 'personal', rows = [], articleY, options = {}) {
   const w = new JSDOM('<title>Demo</title><body></body>', { url, runScripts:'outside-only', pretendToBeVisual:true }).window;
   t.after(() => w.close());
+  if (options.html) w.document.body.innerHTML = options.html;
   if (articleY != null) w.scrollY = articleY;
   if (url === library || url === library + '/webdav') {
     Object.defineProperty(w.document, 'contentType', {value:'text/plain'});
     w.document.body.innerHTML = '<pre>User-agent: *</pre>';
   }
   const store = new Map([['paperTrail.language', locale], ['paperTrail.zoteroScope', scope]]);
+  if (options.profiles) store.set(profilesKey,structuredClone(options.profiles));
+  if (options.auto === false) store.set('paperTrail.autoOpen',false);
   if (rows.length) {
-    store.set(source.match(/const STORAGE_KEY = '([^']+)'/)[1], structuredClone(rows));
+    store.set(storage, structuredClone(rows));
     store.set('paperTrail.onlineLogos',false);
   }
   const requests = [];
+  const listeners=new Map();
   let root;
   const attach = w.Element.prototype.attachShadow;
   w.Element.prototype.attachShadow = function (options) { return root = attach.call(this, options); };
@@ -29,6 +35,7 @@ function page(t, url, locale, scope = 'personal', rows = [], articleY) {
   Object.assign(w, {
     GM_getValue: (key, fallback) => store.get(key) ?? fallback,
     GM_setValue: (key, value) => store.set(key, value),
+    GM_addValueChangeListener: (key,fn) => listeners.set(key,fn),
     GM_xmlhttpRequest(options) {
       requests.push(options);
       return { abort() { options.aborted = true; options.onabort(); } };
@@ -36,6 +43,7 @@ function page(t, url, locale, scope = 'personal', rows = [], articleY) {
   });
   const api = w.eval(source.replace('init().catch(() => {});', `
     if (libraryMode) init();
+    else if (${Boolean(options.html)}) { listenForHistory(); createWidget(); }
     else {
       currentPaper = trackedRecord = { key: 'doi:10.5555/demo', doi: '10.5555/demo' };
       ${articleY == null ? 'createWidget().openLibrary();' : 'loadRecords(); createWidget().autoOpen();'}
@@ -54,7 +62,7 @@ function page(t, url, locale, scope = 'personal', rows = [], articleY) {
     requests.at(-1).onload({status, response});
     await pending;
   };
-  return { q, requests, choose, reply, api, root, w };
+  return { q, requests, choose, reply, api, root, w, store, listeners };
 }
 
 test('library: show the connection, retry without a paper, translate and cancel when turned off', async t => {
@@ -63,7 +71,7 @@ test('library: show the connection, retry without a paper, translate and cancel 
   assert.equal(q('.panel').getAttribute('role'),'main');
   const indicator = q('.zotero-indicator'), status = q('.zotero-status'), retry = status.querySelector('button');
   assert.equal(q('#zotero-setting input[type="file"]'), null);
-  assert.equal(q('[data-action="zotero"]').textContent, '导出到 Zotero');
+  assert.equal(q('[data-action="zotero"]').textContent, 'Zotero');
   assert.equal(indicator.dataset.state, 'checking');
   assert.equal(retry.disabled, true);
   await reply(types);
@@ -238,6 +246,160 @@ const catalogRows = ['Toronto, Canada','Vancouver, BC, Canada','Springfield, IL,
     affiliations:site?[`River University, ${site}`]:[]}],
 }));
 
+test('both paper lists select by key, preserve selection through grouping and sort, and confirm once',async t=>{
+  const rows=[{...catalogRows[0],authors:['Demo Scholar','Sample Coauthor'],
+    authorDetails:[...catalogRows[0].authorDetails,{name:'Sample Coauthor'}]},...catalogRows.slice(1,4),
+    {...catalogRows[4],key:'doi:10.5555/demo',doi:'10.5555/demo'}];
+  for(const [url,lang] of [[library,'en'],['https://journal.example/article/demo','zh']]) {
+    const {q,root,w,store,requests}=page(t,url,lang,'off',rows);
+    const all=q('.select-all input'), del=q('[data-action=delete]'), clear=q('[data-action=clear]');
+    const change=(s,v)=>{const c=q(s);c.value=v;c.dispatchEvent(new w.Event('change'));};
+    const boxes=()=>Array.from(root.querySelectorAll('[data-key="paper:0"] .paper-check'));
+    const prompts=[];let accept=false;
+    w.confirm=msg=>{prompts.push(msg);return accept;};
+    assert.ok(del.disabled && !all.disabled && !clear.disabled);
+    assert.equal(q('.record button[data-delete-key]'),null);
+    assert.match(boxes()[0].getAttribute('aria-label'),/Study 0/);
+    boxes()[0].closest('label').click();
+    assert.ok(all.indeterminate && !all.checked && !del.disabled && clear.disabled);
+    assert.ok(clear.classList.contains('hidden'));
+    assert.equal(q('.selection-count').textContent,lang==='en'?'1 selected':'已选 1 篇');
+    change('.group','author');change('.direction','asc');
+    assert.equal(boxes().length,2);assert.ok(boxes().every(b=>b.checked));
+    boxes()[1].click();assert.ok(boxes().every(b=>!b.checked));assert.ok(del.disabled);
+    boxes()[0].click();del.click();assert.match(prompts[0],/Study 0/);
+    assert.equal(store.get(storage).length,5);assert.ok(boxes().every(b=>b.checked));
+    all.click();assert.ok(all.checked && !all.indeterminate);assert.match(q('.selection-count').textContent,/5/);
+    if (url!==library) assert.ok(q('.current-paper .paper-check').checked);
+    all.click();assert.equal(q('.paper-check:checked'),null);
+    boxes()[0].click();q('[data-key="paper:3"] .paper-check').click();
+    del.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    assert.equal(q('.paper-check:checked'),null);assert.ok(del.disabled);
+    boxes()[0].click();q('[data-key="paper:3"] .paper-check').click();
+    accept=true;del.click();del.click();await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(prompts.length,2);assert.match(prompts[1],/2/);
+    assert.deepEqual(Array.from(store.get(storage),r=>r.key).sort(),['doi:10.5555/demo','paper:1','paper:2']);
+    assert.equal(boxes().length,0);assert.ok(!all.checked && !all.indeterminate && del.disabled);
+    assert.equal(requests.length,0);
+  }
+});
+
+test('a new search disables stale actions; roles, detail and pane changes reset selection',async t=>{
+  const rows=catalogRows.map((row,i)=>({...row,visitCount:i===0?2:1,
+    authorDetails:[{...row.authorDetails[0],isCorrespondingAuthor:i===0}]}));
+  const {q,root,w,store}=page(t,library,'zh','off',rows);
+  const all=q('.select-all input'), del=q('[data-action=delete]'), clear=q('[data-action=clear]');
+  const role=q('.role-filter');all.click();role.value='corresponding';role.dispatchEvent(new w.Event('change'));
+  assert.ok(del.disabled && clear.disabled);all.click();assert.equal(q('.selection-count').textContent,'已选 1 篇');
+  q('.author-button').click();assert.ok(del.disabled && !q('.actions').classList.contains('hidden'));
+  assert.ok(q('.export-menu').classList.contains('hidden') && clear.disabled);
+  all.click();assert.equal(q('.selection-count').textContent,'已选 2 篇');
+  q('.author-back').click();assert.ok(del.disabled);all.click();
+  q('[data-pane=author]').click();assert.ok(q('.actions').classList.contains('hidden'));
+  q('[data-pane=revisited]').click();assert.ok(del.disabled && clear.disabled);
+  all.click();assert.equal(q('.selection-count').textContent,'已选 1 篇');
+  q('[data-pane=papers]').click();all.click();
+  const input=q('.library-search input');input.value='Demo Scholar';input.dispatchEvent(new w.Event('input'));
+  assert.ok(del.disabled && all.disabled && clear.disabled && q('.paper-check').disabled);
+  await new Promise(resolve=>w.setTimeout(resolve,125));
+  assert.equal(root.querySelectorAll('.paper-check').length,2);assert.equal(q('.paper-check:checked'),null);
+  all.click();const prompts=[];w.confirm=msg=>{prompts.push(msg);return true;};
+  del.click();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(prompts.length,1);assert.match(prompts[0],/2 篇/);
+  assert.deepEqual(Array.from(store.get(storage),r=>r.key).sort(),['paper:2','paper:3','paper:4']);
+  assert.ok(q('.empty') && all.disabled && del.disabled && clear.disabled);
+});
+
+test('a remote refresh prunes removed keys, never checks new arrivals and keeps focus on the same paper',async t=>{
+  const {q,root,w,store}=page(t,library,'en','off',catalogRows.slice(0,2));
+  const all=q('.select-all input');all.click();
+  q('[data-key="paper:0"] .paper-check').focus();
+  store.set(storage,[{...catalogRows[0],title:'Revised title'},catalogRows[2]]);
+  w.dispatchEvent(new w.Event('focus'));
+  assert.equal(root.activeElement,q('[data-key="paper:0"] .paper-check'));
+  assert.ok(root.activeElement.checked && all.indeterminate && !q('[data-key="paper:2"] .paper-check').checked);
+  const prompts=[];w.confirm=msg=>{prompts.push(msg);store.set(storage,[...store.get(storage),catalogRows[3]]);return true;};
+  q('[data-action=delete]').click();await new Promise(resolve=>setImmediate(resolve));
+  assert.match(prompts[0],/Revised title/);
+  assert.deepEqual(Array.from(store.get(storage),r=>r.key).sort(),['paper:2','paper:3']);
+});
+
+test('failed saves preserve selection for retry; deleting every selected paper is not Clear history',async t=>{
+  const {q,w,store,api}=page(t,library,'en','off',catalogRows);
+  const all=q('.select-all input'),del=q('[data-action=delete]'),clear=q('[data-action=clear]');
+  const cache='paperTrail.institutionIcons.v1',save=w.GM_setValue;
+  store.set(cache,[{expires:Date.now()+100000}]);
+  store.set('paperTrail.webdav.connection',{id:'example',folder:'https://dav.example/',auth:'example',user:'demo'});
+  const prompts=[];w.confirm=msg=>{prompts.push(msg);return true;};
+  w.GM_setValue=()=>{throw Error('full');};all.click();del.click();await new Promise(resolve=>setImmediate(resolve));
+  assert.match(prompts[0],/5 selected papers.*other devices/s);assert.match(q('.toast').textContent,/storage/);
+  assert.equal(api.papers.length,5);assert.ok(all.checked && !del.disabled && q('.paper-check').checked);
+  w.GM_setValue=save;del.click();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(store.get(storage).length,0);assert.equal(store.get(cache).length,1);
+  assert.ok(clear.disabled && all.disabled && del.disabled);
+  store.set(storage,[catalogRows[0]]);store.delete(storage+'.revision');w.dispatchEvent(new w.Event('focus'));
+  assert.ok(!clear.disabled);clear.click();await new Promise(resolve=>setImmediate(resolve));
+  assert.match(prompts.at(-1),/all papers and their author details/);assert.equal(store.get(cache).length,0);
+});
+
+test('export is a single disclosure in both footers; Escape, outside clicks and navigation dismiss it', t=>{
+  for(const [url,locale,label] of [[library,'en','Export'],['https://journal.example/article/demo','zh','导出']]) {
+    const {q,root,w,requests}=page(t,url,locale,'off',catalogRows);
+    const menu=q('.actions .export-menu'), toggle=menu.querySelector('summary');
+    const key=(node,key)=>node.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,composed:true}));
+    const tools=[toggle,q('[data-action=clear]'),q('.select-all input'),q('[data-action=delete]')];
+    const names=locale==='en'?[label,'Clear history','Select all','Delete selected']:[label,'清空记录','全选','删除所选'];
+    assert.deepEqual(tools.map(node=>node.title),names);
+    assert.deepEqual(tools.map(node=>node.getAttribute('aria-label')),names);
+    assert.ok(tools.every(node=>!node.textContent.trim() && (node.type==='checkbox'||node.querySelector('svg[aria-hidden=true]'))));
+    assert.equal(q('.select-all').textContent.trim(),'');assert.equal(menu.open,false);
+    assert.deepEqual(Array.from(menu.querySelectorAll('button'),b=>b.dataset.action),['excel','csv','json','zotero']);
+    assert.deepEqual(Array.from(menu.querySelectorAll('button'),b=>b.textContent),['Excel','CSV','JSON','Zotero']);
+    assert.equal(q('[data-action=clear]').parentNode,q('.actions'));
+    toggle.click();assert.equal(menu.open,true);toggle.click();assert.equal(menu.open,false);
+    key(toggle,'ArrowDown');assert.equal(root.activeElement.dataset.action,'excel');
+    key(root.activeElement,'ArrowUp');assert.equal(root.activeElement.dataset.action,'zotero');
+    key(root.activeElement,'Escape');assert.equal(menu.open,false);assert.equal(root.activeElement,toggle);
+    assert.ok(!q('.panel').classList.contains('hidden'));
+    toggle.click();q('.list').click();assert.equal(menu.open,false);
+    toggle.click();w.document.body.click();assert.equal(menu.open,false);
+    toggle.click();q(url===library?'[data-pane=settings]':'.settings-button').click();
+    assert.equal(menu.open,false);assert.equal(requests.length,0);
+  }
+});
+
+test('file export closes the options and Zotero only starts after selection and respects cancellation', async t=>{
+  const rows=[{...catalogRows[0],key:'doi:10.5555/demo',doi:'10.5555/demo'}];
+  const {q,root,w,requests}=page(t,library,'en','off',rows);
+  const downloads=[];
+  Object.assign(w,{TextEncoder,Blob});
+  w.URL.createObjectURL=()=> 'blob:https://journal.example/demo';
+  w.URL.revokeObjectURL=()=>{};
+  w.HTMLAnchorElement.prototype.click=function(){downloads.push(this.download);};
+  const menu=q('.export-menu'),toggle=q('#export-toggle'),status=q('.export-progress');
+  for(const format of ['csv','json']){
+    toggle.click();q(`[data-action=${format}]`).click();
+    assert.equal(menu.open,false);assert.equal(root.activeElement,toggle);
+  }
+  assert.deepEqual(downloads.map(name=>name.split('.').at(-1)),['csv','json']);
+  let confirms=0;w.confirm=()=>{confirms++;return false;};
+  toggle.click();assert.equal(requests.length,0);
+  const zotero=q('[data-action=zotero]');zotero.click();
+  assert.equal(menu.open,false);assert.match(status.textContent,/Checking Zotero/);
+  assert.equal(zotero.disabled,true);assert.equal(requests.length,1);
+  const excel=q('[data-action=excel]');
+  toggle.click();excel.click();assert.equal(menu.open,false);
+  assert.equal(excel.disabled,true);assert.match(status.textContent,/Exporting/);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(downloads.at(-1),/\.xlsx$/);assert.equal(excel.disabled,false);
+  assert.match(status.textContent,/Checking Zotero/);
+  assert.match(requests[0].url,/items\/top/);
+  requests[0].onload({status:200,response:[]});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(confirms,1);assert.equal(requests.length,1);
+  assert.equal(zotero.disabled,false);assert.equal(status.textContent,'');
+});
+
 test('library: independent grouping, paper counts, localization and focus on the exact occurrence', t=>{
   const {q,w,root,choose,requests}=page(t,library,'en','off',catalogRows);
   const group = value => {
@@ -303,6 +465,109 @@ test('library: disclosure, matching path and linked region detail stay separate'
   q(ca).click(); assert.ok(q('.venue-summary h2 .country-flag svg')); assert.equal(root.querySelectorAll('.record').length,2);
   q('.author-back').click(); assert.equal(root.activeElement,q(ca));
   assert.equal(requests.length,0);
+});
+
+const scholarURL='https://scholar.google.com/citations?hl=en&user=Sample_123&oi=ao';
+const rgURL='https://www.researchgate.net/profile/Blair-Example';
+const orcidURL='https://orcid.org/0000-0000-0000-001X';
+const scholarHTML=`<div id="gsc_prf_i"><div id="gsc_prf_in">Blair Example</div>
+  <div class="gsc_prf_il">Demo University</div><div id="gsc_prf_int"><a>Rock mechanics</a></div></div>
+  <aside id="gsc_rsb_co"><a href="https://www.researchgate.net/profile/Other-Example">Coauthor</a></aside>`;
+const rgHTML=`<main><div data-testid="profile-header"><h1>Blair Example</h1>
+  <div class="institution">Demo University</div><span class="position">Researcher</span></div>
+  <section class="coauthors"><div itemtype="https://schema.org/Person"><a href="${orcidURL}">Other Person</a></div></section></main>`;
+const orcidHTML='<app-record-header><h1>Blair Example</h1></app-record-header><app-record-personal><div class="institution">Demo University</div></app-record-personal>';
+
+test('Scholar, ResearchGate and ORCID persist independently, auto-open at the top and survive the library round trip',async t=>{
+  for(const [url,html,site] of [[scholarURL,scholarHTML,'scholar'],[rgURL,rgHTML,'rg'],[orcidURL,orcidHTML,'orcid']]) {
+    const {api,q,w,store,requests}=page(t,url,'zh','off',[],0,{html});
+    const field=w.document.createElement('input');w.document.body.prepend(field);field.focus();
+    const scroll=y=>{w.scrollY=y;w.dispatchEvent(new w.Event('scroll'));};
+    const open=()=>q('.button').getAttribute('aria-expanded')==='true';
+    await api.trackCurrentPage();
+    assert.equal(store.has(storage),false);assert.equal(api.papers.length,0);
+    const saved=store.get(profilesKey);assert.equal(saved.length,1);assert.ok(saved[0].key.startsWith(site+':'));
+    assert.ok(open());assert.equal(w.document.activeElement,field);assert.ok(q('.actions.hidden'));
+    assert.equal(q('.profile-heading h2').textContent,'Blair Example');assert.match(q('.empty').textContent,/暂未关联/);
+    assert.equal(q('#heading').textContent,'学者');
+    assert.ok(q(`[data-platform=${site}]`));assert.deepEqual([...saved[0].author.profileAffiliations],['Demo University']);
+    assert.equal(saved[0].author.links.length,1);assert.equal(saved[0].author.links[0].includes('hl='),false);
+    await api.trackCurrentPage();assert.equal(store.get(profilesKey),saved);
+    q('.list').scrollTop=17;scroll(120);assert.ok(!open());scroll(0);assert.ok(open());
+    assert.equal(q('.list').scrollTop,17);assert.equal(w.document.activeElement,field);
+    q('.close').click();scroll(50);scroll(0);await api.trackCurrentPage();assert.ok(!open());
+    q('.button').click();assert.ok(open()&&q('.profile-heading'));assert.equal(requests.length,0);
+    const lib=page(t,library,'en','off',[],undefined,{profiles:saved});
+    lib.q('[data-pane=author]').click();assert.equal(lib.q('.view-count').textContent,'1');
+    assert.equal(lib.q('.catalog-count').textContent,'0');
+    const group=lib.q('.index-group');group.value='institution';group.dispatchEvent(new lib.w.Event('change'));
+    assert.equal(lib.q('.catalog-count').textContent,'0');lib.q('.catalog-row button').click();
+    assert.equal(lib.q('.profile-heading h2').textContent,'Blair Example');assert.ok(lib.q(`[data-platform=${site}]`));
+    assert.equal(lib.q('.record'),null);lib.q('.author-back').click();assert.equal(lib.root.activeElement,lib.q('.catalog-row button'));
+    lib.q('[data-pane=papers]').click();assert.ok(lib.q('.empty'));assert.equal(lib.q('.record'),null);
+  }
+});
+
+test('profile-only data survives a new tab; a later unambiguous byline links without changing paper evidence',async t=>{
+  const a=page(t,scholarURL,'en','off',[],0,{html:scholarHTML});await a.api.trackCurrentPage();
+  const b=page(t,scholarURL+'&view_op=list_works','en','off',[],0,{html:scholarHTML,profiles:a.store.get(profilesKey)});
+  await b.api.trackCurrentPage();assert.equal(b.store.get(profilesKey).length,1);
+  const linked={...catalogRows[0],authorDetails:[{name:'B. Example',links:[scholarURL]}]};
+  const sameName={...catalogRows[1],authorDetails:[{name:'Blair Example'}]};
+  const lib=page(t,library,'en','off',[linked,sameName],undefined,{profiles:b.store.get(profilesKey)});
+  lib.q('[data-pane=author]').click();assert.equal(lib.q('.view-count').textContent,'2');
+  lib.q('[data-paper-key="paper:0"]').click();assert.equal(lib.root.querySelectorAll('.record').length,1);
+  assert.match(lib.q('.author-summary').textContent,/Rock mechanics/);assert.ok(lib.q('[data-platform=scholar]'));
+  assert.deepEqual(lib.store.get(storage),[linked,sameName]);
+  lib.w.confirm=()=>true;lib.q('[data-remove-profile]').click();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(lib.store.get(profilesKey).length,0);assert.deepEqual(lib.store.get(storage),[linked,sameName]);
+});
+
+test('profile detection below the fold, hover, manual close, late data and disabled auto-open respect the reader',async t=>{
+  const {w,q,api,store}=page(t,scholarURL,'en','off',[],250,{html:scholarHTML});
+  const hidden=()=>q('.panel').classList.contains('hidden');
+  const pointer=type=>q('.button').dispatchEvent(Object.assign(new w.Event(type),{pointerType:'mouse',buttons:0}));
+  const settle=()=>new Promise(resolve=>w.setTimeout(resolve,240));
+  await api.trackCurrentPage();assert.ok(hidden());pointer('pointerenter');await settle();
+  assert.ok(!hidden()&&q('.author-summary'));pointer('pointerleave');await settle();assert.ok(hidden());
+  w.scrollY=0;w.dispatchEvent(new w.Event('scroll'));assert.ok(q('.author-summary')&&!hidden());
+  q('.close').click();w.document.querySelector('#gsc_prf_int').innerHTML+='<a>Late field</a>';
+  await api.trackCurrentPage();assert.ok(hidden());assert.ok(store.get(profilesKey)[0].author.subjects.includes('Late field'));
+  const manual=page(t,rgURL,'en','off',[],0,{html:rgHTML,auto:false});await manual.api.trackCurrentPage();
+  assert.ok(manual.q('.panel.hidden'));manual.q('.button').click();assert.ok(manual.q('.author-summary'));
+  manual.w.scrollY=120;manual.w.dispatchEvent(new manual.w.Event('scroll'));assert.ok(!manual.q('.panel.hidden'));
+  manual.w.confirm=()=>false;manual.q('[data-remove-profile]').click();assert.equal(manual.store.get(profilesKey).length,1);
+  manual.w.confirm=()=>true;manual.q('[data-remove-profile]').click();await new Promise(resolve=>setImmediate(resolve));
+  await manual.api.trackCurrentPage();assert.equal(manual.store.get(profilesKey).length,0);
+});
+
+test('an open directory follows profile-only changes and a later paper without a reload',async t=>{
+  const lib=page(t,library,'zh','off');lib.q('[data-pane=author]').click();assert.ok(lib.q('.empty'));
+  const a=page(t,rgURL,'en','off',[],0,{html:'<main></main>'});await a.api.trackCurrentPage();
+  assert.equal(a.store.has(profilesKey),false);
+  a.w.document.title='Blair Example | Researcher | Demo University | ResearchGate';await a.api.trackCurrentPage();
+  assert.equal(a.q('.profile-heading h2').textContent,'Blair Example');
+  a.w.document.querySelector('main').innerHTML=rgHTML;await a.api.trackCurrentPage();
+  const profiles=a.store.get(profilesKey);assert.equal(profiles.length,1);
+  const remote=(key,value)=>{lib.store.set(key,structuredClone(value));lib.listeners.get(key)(key,null,structuredClone(value),true);};
+  remote(profilesKey,profiles);assert.equal(lib.q('.catalog-count').textContent,'0');
+  lib.q('.catalog-row button').click();assert.match(lib.q('.author-summary').textContent,/Demo University/);
+  const row={...catalogRows[0],authorDetails:[{name:'B. Example',links:[rgURL]}]};
+  remote(storage,[row]);assert.equal(lib.q('.record').dataset.key,row.key);assert.ok(!lib.q('.actions.hidden'));
+  remote(storage,[]);assert.equal(lib.q('.record'),null);assert.ok(lib.q('.actions.hidden')&&lib.q('.author-summary'));
+  remote(profilesKey,[]);assert.ok(!lib.q('.author-summary')&&!lib.q('.catalog-row'));assert.ok(lib.q('.empty'));
+});
+
+test('no profile is saved for a citation, search, login, verification, missing owner or failed write',async t=>{
+  for(const [url,html] of [[scholarURL+'&view_op=view_citation',scholarHTML],[scholarURL+'&citation_for_view=x',scholarHTML],
+    [scholarURL+'&view_op=search_authors',scholarHTML],[scholarURL,'<h1>Google Scholar</h1>'],
+    [rgURL,'<h1>Log in to ResearchGate</h1>'],[rgURL,rgHTML+'<form id="challenge-form"></form>']]) {
+    const p=page(t,url,'en','off',[],0,{html});await p.api.trackCurrentPage();
+    assert.equal(p.store.has(profilesKey),false,url);assert.equal(p.store.has(storage),false);assert.ok(p.q('.panel.hidden'));
+  }
+  const blocked=page(t,rgURL,'en','off',[],0,{html:rgHTML});blocked.w.GM_setValue=()=>{throw Error('storage full');};
+  await blocked.api.trackCurrentPage();assert.ok(blocked.q('.panel.hidden'));assert.match(blocked.q('.toast').textContent,/storage/);
+  assert.equal(blocked.store.has(profilesKey),false);
 });
 
 function readingPanel(t, y = 0) {
@@ -387,7 +652,6 @@ async function startup(t, {url=library, type='text/plain', early=true, rows=[]}=
   const attach=w.Element.prototype.attachShadow;
   w.Element.prototype.attachShadow=function(options){stats.widgets++;return root=attach.call(this,options);};
   w.Element.prototype.scrollIntoView=()=>{};
-  const storage=source.match(/const STORAGE_KEY = '([^']+)'/)[1];
   Object.assign(w,{
     GM_getValue(key,fallback){
       if (key===storage) { stats.reads++; return structuredClone(rows); }
@@ -464,6 +728,18 @@ test('library fills its first page in order, preserves pagination and cancels st
   const sorting=await startup(t,{rows,early:false});
   const direction=sorting.q('.direction');direction.value='asc';direction.dispatchEvent(new sorting.w.Event('change'));
   sorting.flush();assert.equal(sorting.all('.record').length,80);assert.equal(sorting.q('.record').dataset.key,'paper-0');
+});
+
+test('select all includes pending animation frames and the next page without forcing an eager render',async t=>{
+  const rows=Array.from({length:91},(_,i)=>({...catalogRows[0],key:`paper-${i}`}));
+  const tab=await startup(t,{rows,early:false});
+  const all=tab.q('.select-all input');all.click();
+  assert.equal(tab.q('.selection-count').textContent,'91 selected');
+  assert.ok(tab.frames.size && tab.all('.record').length<80);
+  tab.flush();assert.equal(tab.all('.paper-check:checked').length,80);
+  tab.q('.more').click();assert.equal(tab.all('.paper-check:checked').length,91);
+  all.click();assert.equal(tab.all('.paper-check:checked').length,0);
+  assert.equal(tab.stats.writes,0);
 });
 
 test('document-start defers publisher activation until the regular article DOM is ready',async t=>{
